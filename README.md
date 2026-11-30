@@ -24,7 +24,9 @@ hand brakes, speeds).
 - **Coupling** to a picked car, the nearest car on arrival, or a car you choose, then air and hand brakes,
   and optionally a cut right after: pick up or set out cars by count, destination, waybill status or a particular car.
 - **Cutting** by count from either end, by destination (track, industry or area), at a particular car, by waybill status
-  (spotted or not), or everything but the locomotives; with hand brakes, bled air or bottled air as you choose.
+  (spotted or not), or everything but the locomotives; with hand brakes, bled air or bottled air as you choose. Hand
+  brakes go on from the cut outward. Air that isn't bottled vents at the cut, as a crew does it: the engine's side is
+  closed, the cut's side opened, and the cut's far end is left closed (3.2.3).
 - **How the train stands.** The pose chosen in the picker (Space: which end of the train arrives on the mark, and on
   which side) is kept for every queued waypoint. When picking a waypoint later in the queue, the picker draws the train
   as it will be by then, after the earlier couplings and cuts, and each waypoint in the window says what the train leaves

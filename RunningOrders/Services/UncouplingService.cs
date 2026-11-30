@@ -263,6 +263,18 @@ namespace RunningOrders
                 }
             }
 
+            // Each joint between blocks, both sides, read before any opens: blocks of cars are braked and vented from them.
+            var joints = new (Car car, LogicalEnd end, Car next, LogicalEnd nextEnd)?[listOfCarBlocks.Count];
+            for (int i = 0; i < listOfCarBlocks.Count - 1; i++)
+            {
+                if (listOfCarBlocks[i].Count > 0 && listOfCarBlocks[i + 1].Count > 0)
+                {
+                    Car a = listOfCarBlocks[i].Last();
+                    Car b = listOfCarBlocks[i + 1][0];
+                    joints[i] = (a, a.CoupledTo(LogicalEnd.A) == b ? LogicalEnd.A : LogicalEnd.B, b, b.CoupledTo(LogicalEnd.A) == a ? LogicalEnd.A : LogicalEnd.B);
+                }
+            }
+
             for (int i = 0; i < listOfCarBlocks.Count; i++)
             {
                 List<Car> block = listOfCarBlocks[i];
@@ -283,14 +295,30 @@ namespace RunningOrders
 
                     if (!IsKept(lastCar))
                     {
+                        List<(Car, LogicalEnd)> blockJoints = [];
+                        if (i > 0 && joints[i - 1] is { } before)
+                        {
+                            blockJoints.Add((before.next, before.nextEnd));
+                        }
+                        if (joints[i] is { } after)
+                        {
+                            blockJoints.Add((after.car, after.end));
+                        }
+                        // From the cut outward: from the locomotives' side (the first block's only joint is at its end).
+                        List<Car> fromCut = [.. block];
+                        if (i == 0 && joints[i] != null)
+                        {
+                            fromCut.Reverse();
+                        }
+
                         if (waypoint.ApplyHandbrakesOnUncouple)
                         {
-                            carService.SetHandbrakesOnCut(block);
+                            carService.SetHandbrakesOnCut(fromCut);
                         }
 
                         if (!waypoint.BottleAirOnUncouple)
                         {
-                            carService.SetAnglecocks(block, open: true);
+                            carService.VentAtCut(fromCut, blockJoints);
                         }
 
                         if (waypoint.BleedAirOnUncouple)
@@ -386,20 +414,33 @@ namespace RunningOrders
 
             ModLocator.Loader.Log($"Uncoupling {carToUncouple.Ident} on end {LogicalEndToString(endToUncouple)} for cut of {carsToCut.Count} cars");
 
+            // Both sides of the joint, read before it opens.
+            across = carToUncouple.CoupledTo(endToUncouple);
+            LogicalEnd acrossEnd = across != null && across.CoupledTo(LogicalEnd.A) == carToUncouple ? LogicalEnd.A : LogicalEnd.B;
+
             UncoupleCar(carToUncouple, endToUncouple);
 
             carService.UpdateCarsForAE(waypoint.Locomotive as BaseLocomotive);
 
             List<Car> carsStillCoupled = [.. fullConsistFromEndA.Where(c => !carsToCut.Contains(c))];
             List<Car> inactiveCut = waypoint.TakeUncoupledCarsAsActiveCut ? carsStillCoupled : carsToCut;
+            HashSet<Car> inInactive = [.. inactiveCut];
+            (Car car, LogicalEnd end) joint = inInactive.Contains(carToUncouple) ? (carToUncouple, endToUncouple) : (across, acrossEnd);
+            // From the cut outward, whichever side the engine keeps: cutting the far cars at a buffer or keeping the near
+            // ones as the active cut used to brake opposite ends of the same cars (Ellie, 2026-11-30).
+            List<Car> fromCut = [.. fullConsistFromEndA.Where(inInactive.Contains)];
+            if (fromCut.Count > 0 && fromCut[0] != joint.car)
+            {
+                fromCut.Reverse();
+            }
             if (waypoint.ApplyHandbrakesOnUncouple)
             {
-                carService.SetHandbrakesOnCut(inactiveCut);
+                carService.SetHandbrakesOnCut(fromCut);
             }
 
             if (!waypoint.BottleAirOnUncouple)
             {
-                carService.SetAnglecocks(inactiveCut, open: true);
+                carService.VentAtCut(fromCut, [joint]);
             }
 
             if (waypoint.BleedAirOnUncouple)

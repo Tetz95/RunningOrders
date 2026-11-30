@@ -10,6 +10,7 @@ namespace RunningOrders.Services
         Car.LogicalEnd ClosestLogicalEndTo(Car car, Location location);
         void ConnectAir(Car car);
         void SetAnglecocks(List<Car> cars, bool open);
+        void VentAtCut(List<Car> cut, IEnumerable<(Car car, Car.LogicalEnd end)> joints);
         List<Car> EnumerateCoupled(Car car, Car.LogicalEnd fromEnd = Car.LogicalEnd.A);
         List<Car> EnumerateAdjacentCarsTowardEnd(Car car, Car.LogicalEnd directionToCount, bool inclusive = false);
         List<Car> FilterAnySplitLocoTenderPairs(List<Car> carsToCut);

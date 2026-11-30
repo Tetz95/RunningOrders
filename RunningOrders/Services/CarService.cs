@@ -16,6 +16,7 @@ namespace RunningOrders.Services
 {
     internal class CarService(TrainControllerWrapper trainControllerWrapper) : ICarService
     {
+        // The cars in order from the cut outward (UncouplingService): the first ones get the hand brakes.
         public void SetHandbrakesOnCut(List<Car> cars)
         {
             int vanillaBrakesToApply = trainControllerWrapper.CalculateNumHandbrakes(cars);
@@ -328,6 +329,32 @@ namespace RunningOrders.Services
             }
 
             StateManager.ApplyLocal(new PropertyChange(locomotive.id, ModStateManager.PeriodicRerouteKeyOnLoco, new BoolPropertyValue(valueToSet)));
+        }
+
+        // A cut whose air isn't bottled vents where a crew vents it: the engine side of the joint is closed (UncoupleCar),
+        // the cut's own angle cock there is opened, and so are those between its cars, so its brake pipe empties at the
+        // cut and its brakes set. Its far end is left as it is (normally closed), so no one has to walk the cut to close
+        // it before it's picked up again. Until 3.2.3 every angle cock of the cut was opened, the far end too (Ellie).
+        public void VentAtCut(List<Car> cut, IEnumerable<(Car car, LogicalEnd end)> joints)
+        {
+            HashSet<Car> inCut = [.. cut];
+            foreach (Car car in cut)
+            {
+                foreach (LogicalEnd end in new[] { LogicalEnd.A, LogicalEnd.B })
+                {
+                    if (car.CoupledTo(end) is Car other && inCut.Contains(other))
+                    {
+                        car.ApplyEndGearChange(end, EndGearStateKey.Anglecock, f: 1f);
+                    }
+                }
+            }
+            foreach ((Car car, LogicalEnd end) in joints)
+            {
+                if (inCut.Contains(car))
+                {
+                    car.ApplyEndGearChange(end, EndGearStateKey.Anglecock, f: 1f);
+                }
+            }
         }
 
         public void SetAnglecocks(List<Car> cars, bool open)
