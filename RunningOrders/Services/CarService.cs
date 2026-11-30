@@ -333,7 +333,7 @@ namespace RunningOrders.Services
 
         // A cut whose air isn't bottled vents where a crew vents it: the engine side of the joint is closed (UncoupleCar),
         // the cut's own angle cock there is opened, and so are those between its cars, so its brake pipe empties at the
-        // cut and its brakes set. Its far end is left as it is (normally closed), so no one has to walk the cut to close
+        // cut and its brakes set once the hoses pull apart (3.2.4: they're left connected). Its far end is left as it is (normally closed), so no one has to walk the cut to close
         // it before it's picked up again. Until 3.2.3 every angle cock of the cut was opened, the far end too (Ellie).
         public void VentAtCut(List<Car> cut, IEnumerable<(Car car, LogicalEnd end)> joints)
         {

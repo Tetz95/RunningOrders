@@ -457,7 +457,8 @@ namespace RunningOrders
             return inactiveCut;
         }
 
-        // Opens one joint (cut lever, air closed on both sides), for closing up to cars on the track (CloseUpStep).
+        // Opens one joint (cut lever, angle cocks closed on both sides, hoses left to pull apart), for closing up to cars on
+        // the track (CloseUpStep).
         public void UncoupleAt(Car car, LogicalEnd end) => UncoupleCar(car, end);
 
         private void UncoupleCar(Car car, LogicalEnd endToUncouple)
@@ -475,12 +476,12 @@ namespace RunningOrders
                     // closed the air on the adjacent car's far end, leaving the cars coupled (BEW 12, 2026-10-06).
                     LogicalEnd adjacentEnd = adjacent.CoupledTo(LogicalEnd.A) == car ? LogicalEnd.A : LogicalEnd.B;
                     ModLocator.Loader.Log($"Uncoupling {car.Ident} and {adjacent.Ident} (its end {LogicalEndToString(adjacentEnd)})");
+                    // The hoses stay connected: crews never part them by hand, they pull apart as the cars separate
+                    // (the game breaks them then). Until 3.2.4 they were disconnected here, so a cut vented at once.
                     car.ApplyEndGearChange(endToUncouple, EndGearStateKey.Anglecock, f: 0f);
-                    car.ApplyEndGearChange(endToUncouple, EndGearStateKey.IsAirConnected, boolValue: false);
 
                     adjacent.ApplyEndGearChange(adjacentEnd, EndGearStateKey.CutLever, 1f);
                     adjacent.ApplyEndGearChange(adjacentEnd, EndGearStateKey.Anglecock, f: 0f);
-                    adjacent.ApplyEndGearChange(adjacentEnd, EndGearStateKey.IsAirConnected, boolValue: false);
                 }
                 else
                 {
