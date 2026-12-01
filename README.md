@@ -14,8 +14,14 @@ Download it from [Nexus Mods](https://www.nexusmods.com/railroader/mods/2461) or
 or unpack it into the game's `Mods` folder (one folder, `Tetz's Running Orders`). It loads as `tetz95/running-orders` and can't
 run alongside the original (`princeofpluto/waypointqueue`): install one or the other.
 
-Settings: in the game's Settings window, *Running Orders* > *Open settings* (key bindings, coupling and cutting defaults,
-hand brakes, speeds).
+Settings (3.3.0): Preferences > Mods, *Running Orders* (coupling and cutting defaults, hand brakes, speeds) and
+*Running Orders key bindings*. They're drawn with ashenmare's shared settings section
+([ashenmare.com/mods/railroader/settings](https://ashenmare.com/mods/railroader/settings/), MIT;
+`Settings/SettingsSection.cs`, copied unchanged but for its namespace, `RunningOrdersSettingsSection`, kept outside
+`RunningOrders` so its use of Harmony's `Patches` type doesn't meet this mod's `Patches` namespace); the zip carries
+`Settings section LICENSE.txt`. Until 3.2.4 they were in a window opened from the Company window's Settings tab. The
+three default modes are saved as their text since 3.3.0 (the section reads choices as text); older files are converted
+at load.
 
 ## What it does
 
@@ -79,7 +85,9 @@ Code layout:
   `PredictedYard` for the cars the queue moves; `TrainPredictions` keeps the results). Which cars a cut takes comes from
   `UncouplingService`, for the preview as for the cut itself. `PredictionCheck` logs "Prediction check" when a train
   leaves a waypoint with other cars than were predicted.
-- `UI\` - the Waypoints window (`WaypointWindow.*.cs`, one file per section), the Routes window and the settings.
+- `UI\` - the Waypoints window (`WaypointWindow.*.cs`, one file per section) and the Routes window.
+- `Settings\` - the settings and key bindings (`WaypointQueueSettings`), and their place in Preferences > Mods
+  (`SettingsUi`, `KeybindingSettings`, `SettingsSection`).
 
 Releasing: set the version in `RunningOrders/Properties/AssemblyInfo.cs`, build with
 `dotnet build RunningOrders/RunningOrders.csproj -c Release -p:NoInstall=true -o <out>`, package with

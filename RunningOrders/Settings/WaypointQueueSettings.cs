@@ -1,9 +1,11 @@
 ﻿using Game;
 using Game.HomeDirectory;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Converters;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.Serialization;
 using UnityEngine.InputSystem;
 
 namespace RunningOrders.Settings
@@ -26,6 +28,9 @@ namespace RunningOrders.Settings
         [NonSerialized]
         private static readonly string OldSettingsPath = Path.Combine(ModPreferencesDirectory, "tetz95-waypoint-queue-settings.json");
 
+        // The settings file, for the settings section in Preferences > Mods (SettingsUi).
+        internal static string SettingsFilePath => SettingsPath;
+
         private static string ReadPath(string path, string oldPath) => File.Exists(path) || !File.Exists(oldPath) ? path : oldPath;
 
         [Serializable]
@@ -39,21 +44,27 @@ namespace RunningOrders.Settings
         [NonSerialized]
         public ModInputActions Input;
 
+        // Saved as their text (3.3.0, for the settings in Preferences > Mods, which reads and writes choices as text); the
+        // numbers older files have still read.
         public enum CoupleSearchModeDefaultOptions
         {
-            Nearest = 1,
-            BySpecificCar = 2,
+            [EnumMember(Value = "Nearest car")] Nearest = 1,
+            [EnumMember(Value = "Specific car")] BySpecificCar = 2,
         }
 
         public enum UncoupleModeDefaultOptions
         {
-            ByCount = 1,
-            ByDestinationArea = 2,
-            ByDestinationIndustry = 3,
-            ByDestinationTrack = 4,
-            BySpecificCar = 5,
-            AllExceptLocomotives = 6,
+            [EnumMember(Value = "By count")] ByCount = 1,
+            [EnumMember(Value = "By destination area")] ByDestinationArea = 2,
+            [EnumMember(Value = "By destination industry")] ByDestinationIndustry = 3,
+            [EnumMember(Value = "By destination track")] ByDestinationTrack = 4,
+            [EnumMember(Value = "By specific car")] BySpecificCar = 5,
+            [EnumMember(Value = "All except locomotives")] AllExceptLocomotives = 6,
         }
+
+        // The choices' texts, in order, as the settings section shows and saves them.
+        internal static readonly string[] CouplingModeNames = ["Nearest car", "Specific car"];
+        internal static readonly string[] UncouplingModeNames = ["By count", "By destination area", "By destination industry", "By destination track", "By specific car", "All except locomotives"];
 
         // Show time info in dropdown for timetable train symbol
         public bool ShowTimeInTrainSymbolDropdown = true;
@@ -72,6 +83,7 @@ namespace RunningOrders.Settings
         // Distance to search for nearby coupling. Measured in car lengths of about 40 ft each
         public float NearbyCouplingSearchDistanceInCarLengths = 10;
 
+        [JsonConverter(typeof(StringEnumConverter))]
         public CoupleSearchModeDefaultOptions DefaultCouplingSearchMode = CoupleSearchModeDefaultOptions.Nearest;
 
         // Bleed air cylinders by default when uncoupling
@@ -98,8 +110,10 @@ namespace RunningOrders.Settings
         // At least this amount of handbrakes will always be set on uncoupled cars regardless of cut length
         public int MinimumHandbrakesOnUncouple = 2;
 
+        [JsonConverter(typeof(StringEnumConverter))]
         public UncoupleModeDefaultOptions DefaultUncouplingMode = UncoupleModeDefaultOptions.ByCount;
 
+        [JsonConverter(typeof(StringEnumConverter))]
         public UncoupleModeDefaultOptions DefaultPostCouplingCutUncouplingMode = UncoupleModeDefaultOptions.ByCount;
 
         public int PassingSpeedForKickingCars = 7;
@@ -304,6 +318,14 @@ namespace RunningOrders.Settings
             File.WriteAllText(SettingsPath, json);
 
             SaveInputBindings();
+        }
+
+        // The key bindings back to their defaults (the settings section's Reset covers the rest).
+        internal void ResetBindings()
+        {
+            Input.actions.RemoveAllBindingOverrides();
+            if (UseLegacyHotkeyOptions) Input.EnableLegacyHotkeys(); else Input.EnableShortcutHotkeys();
+            Save();
         }
 
         public void ResetToDefaults()

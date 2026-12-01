@@ -23,7 +23,6 @@ namespace RunningOrders
 
         public WaypointWindow WaypointWindow { get; private set; }
         public RouteManagerWindow RouteManagerWindow { get; private set; }
-        public ModSettingsWindow ModSettingsWindow { get; private set; }
         internal PendingSwitchRestorer PendingSwitchRestorer { get; private set; }
         internal WaypointPreviewer WaypointPreviewer { get; private set; }
 
@@ -94,7 +93,6 @@ namespace RunningOrders
                 waypointQueueGO.AddComponent<ModStateManager>();
                 WaypointWindow = waypointQueueGO.AddComponent<WaypointWindow>();
                 RouteManagerWindow = waypointQueueGO.AddComponent<RouteManagerWindow>();
-                ModSettingsWindow = waypointQueueGO.AddComponent<ModSettingsWindow>();
                 PendingSwitchRestorer = waypointQueueGO.AddComponent<PendingSwitchRestorer>();
                 WaypointPreviewer = waypointQueueGO.AddComponent<WaypointPreviewer>();
 
@@ -118,6 +116,17 @@ namespace RunningOrders
             // After the components (a patch calls into them): class by class, so a game update that breaks one patch costs
             // only its feature.
             ModLifecycle.Patch();
+
+            // The settings in Preferences > Mods (3.3.0): a game update that breaks them costs only the settings section.
+            try
+            {
+                SettingsUi.Start(HarmonyInstance);
+            }
+            catch (Exception ex)
+            {
+                SettingsUi.Stop();
+                modContext.Log.Error(ex, "Settings section (Preferences > Mods):");
+            }
 
             // Loaded again while a railroad is loaded (the mod set changed without a game load): its queues back.
             try
@@ -199,6 +208,15 @@ namespace RunningOrders
                 LogError(ex, "Unloading the queue storage:");
             }
 
+            try
+            {
+                SettingsUi.Stop();
+            }
+            catch (Exception ex)
+            {
+                LogError(ex, "Removing the settings section:");
+            }
+
             ModLifecycle.Unpatch();
 
             if (Instance != null) UnityEngine.Object.DestroyImmediate(Instance.gameObject);
@@ -222,7 +240,6 @@ namespace RunningOrders
         {
             WaypointWindow.Register();
             RouteManagerWindow.Register();
-            ModSettingsWindow.Register();
         }
 
         public void Log(string str)

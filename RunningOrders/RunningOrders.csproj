@@ -38,6 +38,10 @@
     <PackageReference Include="Nullable" Version="1.3.1" PrivateAssets="all" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Reference Include="System.Runtime.Serialization" />
+  </ItemGroup>
+
   <!-- The game's assemblies, never copied. -->
   <ItemGroup>
     <GameReference Include="Railroader;Railroader.Modding;KeyValue.Runtime;Newtonsoft.Json;UnityEngine;UnityEngine.CoreModule;UnityEngine.IMGUIModule;UnityEngine.InputModule;UnityEngine.JSONSerializeModule;UnityEngine.PhysicsModule;UnityEngine.UI;UnityEngine.UIModule;UnityEngine.ImageConversionModule;UnityEngine.InputLegacyModule;UnityEngine.TextRenderingModule;Unity.InputSystem;Unity.RenderPipelines.Universal.Runtime;Unity.TextMeshPro" />
@@ -53,6 +57,7 @@
       <Output TaskParameter="Assemblies" ItemName="ModAssemblyIdentities" />
     </GetAssemblyIdentity>
     <Copy SourceFiles="$(SolutionDir)Info.json;$(SolutionDir)LICENSE.txt;$(SolutionDir)THIRD_PARTY_NOTICES.txt" DestinationFolder="$(ModDirectory)" />
+    <Copy SourceFiles="$(SolutionDir)SettingsSection.LICENSE.txt" DestinationFiles="$(ModDirectory)Settings section LICENSE.txt" />
     <Exec Command="powershell -ExecutionPolicy Bypass -File &quot;$(SolutionDir)UpdateVersion.ps1&quot; -FilePath &quot;$(ModDirectory)Info.json&quot; -FullVersion &quot;%(ModAssemblyIdentities.Version)&quot;" />
   </Target>
 
