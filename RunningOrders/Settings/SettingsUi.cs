@@ -9,7 +9,7 @@ using RunningOrdersSettingsSection;
 namespace RunningOrders.Settings
 {
     // The mod's settings in Preferences > Mods (3.3.0), through Ashenmare's shared settings section (SettingsSection.cs,
-    // MIT, copied unchanged but for its namespace), with the key bindings in a section of their own below it
+    // MIT, Revision 11, copied unchanged but for its namespace; its groups fold the list), with the key bindings in a section of their own below it
     // (KeybindingSettings). Until 3.2.4 they were in a window opened from the Company window's Settings tab. The file is
     // the one the mod always had (ModSettings/tetz95-running-orders-settings.json); the mod reads it at load and takes a
     // save at once (every setting is read when it's used).
@@ -45,7 +45,7 @@ namespace RunningOrders.Settings
 
         private static SettingField[] Fields() =>
         [
-            // Movement
+            SettingField.Group("Movement"),
             SettingField.Bool(nameof(WaypointQueueSettings.StopFastForwardAtWaypoints), "Stop Fast Forward at each waypoint", true, true,
                 "The game's Fast Forward stops each time a train finishes a queued waypoint."),
             SettingField.Bool(nameof(WaypointQueueSettings.ShowTimeInTrainSymbolDropdown), "Show departure times in the train symbol list", true, true,
@@ -57,7 +57,7 @@ namespace RunningOrders.Settings
             SettingField.Int(nameof(WaypointQueueSettings.PassingSpeedForKickingCars), "Passing speed for kicking cars (mph)", 7, 0, 100, 1, true,
                 "How fast the train passes the waypoint when it kicks cars."),
 
-            // Coupling
+            SettingField.Group("Coupling"),
             SettingField.Bool(nameof(WaypointQueueSettings.ConnectAirByDefault), "Connect air when coupling", true, true,
                 "What a new coupling waypoint does with the air hoses."),
             SettingField.Bool(nameof(WaypointQueueSettings.ReleaseHandbrakesByDefault), "Release hand brakes when coupling", true, true,
@@ -67,7 +67,7 @@ namespace RunningOrders.Settings
             SettingField.Float(nameof(WaypointQueueSettings.NearbyCouplingSearchDistanceInCarLengths), "Nearby coupling search distance (car lengths)", 10, 1, 100, 1, 0, true,
                 "How far a waypoint looks for the nearest car, in car lengths of about 40 ft."),
 
-            // Uncoupling
+            SettingField.Group("Uncoupling"),
             SettingField.Choice(nameof(WaypointQueueSettings.DefaultUncouplingMode), "Default uncoupling mode", WaypointQueueSettings.UncouplingModeNames, 0, true,
                 "How a new cut picks its cars."),
             SettingField.Choice(nameof(WaypointQueueSettings.DefaultPostCouplingCutUncouplingMode), "Default mode for the cut after coupling", WaypointQueueSettings.UncouplingModeNames, 0, true,
@@ -89,7 +89,7 @@ namespace RunningOrders.Settings
             SettingField.Bool(nameof(WaypointQueueSettings.UncheckAirAndBrakesForKick), "Kicking cars turns off bleeding and hand brakes", true, true,
                 "Choosing to kick the cars unticks the waypoint's bleed and hand brake boxes."),
 
-            // Diagnostics
+            SettingField.Group("Diagnostics"),
             SettingField.Bool(nameof(WaypointQueueSettings.EnableVerboseLogging), "Verbose logging", false, true,
                 "More detail in the game's log (Player.log), for reporting a problem."),
         ];
