@@ -73,7 +73,7 @@ namespace RunningOrders.Services
                         TickShoving(wp, ordersHelper);
                         return true;
                     case ShoveStage.Uncoupling:
-                        TickUncoupling(entry, wp);
+                        TickUncoupling(entry, wp, ordersHelper);
                         return true;
                     default:
                         return TryStart(wp, ordersHelper);
@@ -85,6 +85,7 @@ namespace RunningOrders.Services
                 // Stop the train where it is: the order is the shove's own (or the waypoint the train can't reach),
                 // and Resume sends the waypoint again.
                 autoEngineerService.CancelActiveOrders(wp.Locomotive);
+                RestoreSpeed(wp, ordersHelper);
                 ModLocator.ServiceProvider.GetService<WaypointResolver>().HandleProcessingError(ErrorType, e, wp);
                 return true;
             }
@@ -157,6 +158,7 @@ namespace RunningOrders.Services
             p.ShovingEnd = (int)end;
             p.ShoveMark = null;
             p.ShoveStage = ShoveStage.Coupling;
+            p.SpeedBeforeShove = ordersHelper.Orders.MaxSpeedMph;
             _stageSince[wp.Id] = Time.time;
             ModLocator.Loader.Log($"{wp.Locomotive.Ident} is held short of where it turns back by {car.Ident}; coupling to it to shove it clear");
             wp.StatusLabel = $"Shoving {car.Ident} clear";
@@ -311,7 +313,7 @@ namespace RunningOrders.Services
             WaypointQueueController.Shared.UpdateWaypoint(wp);
         }
 
-        private void TickUncoupling(LocoWaypointState entry, ManagedWaypoint wp)
+        private void TickUncoupling(LocoWaypointState entry, ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
         {
             WaypointProgress p = wp.Progress;
             if (!TrainController.Shared.TryGetCarForId(p.ShovingCarId, out Car car))
@@ -341,6 +343,7 @@ namespace RunningOrders.Services
             carService.SetHandbrakesOnCut(Cut(car, end));
             ModLocator.Loader.Log($"{wp.Locomotive.Ident} shoved {car.Ident} clear and parted from it; carrying on to the waypoint");
             p.ShovedCarIds.Add(car.id);
+            RestoreSpeed(wp, ordersHelper);
             Clear(wp);
             // Saved first: SendToFirstWaypoint reads the queue's own copy, which otherwise still says Uncoupling.
             WaypointQueueController.Shared.UpdateWaypoint(wp);
@@ -362,6 +365,20 @@ namespace RunningOrders.Services
                 current = next;
             }
             return cut;
+        }
+
+        // The game's engineer sets its max speed to 0 when it stalls (pushing against cars that won't move) and keeps it
+        // there, so the waypoint sent next would never move: the speed from before the shove goes back.
+        private static void RestoreSpeed(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
+        {
+            int mph = wp.Progress.SpeedBeforeShove;
+            wp.Progress.SpeedBeforeShove = 0;
+            if (mph <= 0 || ordersHelper.Orders.MaxSpeedMph > 0)
+            {
+                return;
+            }
+            ordersHelper.SetOrdersValue(null, null, maxSpeedMph: mph, null, null);
+            ModLocator.Loader.Log($"{wp.Locomotive.Ident}: the engineer's max speed was 0 after a stall; set back to {mph} mph");
         }
 
         private void Clear(ManagedWaypoint wp)

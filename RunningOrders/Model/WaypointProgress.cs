@@ -44,6 +44,8 @@ namespace RunningOrders.Model
         public int ShovingEnd { get; set; }
         public string ShoveMark { get; set; }
         public List<string> ShovedCarIds { get; set; } = [];
+        // The engineer's max speed when the shove started: a stall sets it to 0 (the game's "Stalled"), put back after.
+        public int SpeedBeforeShove { get; set; }
 
         public bool CurrentlyRefueling { get; set; }
         public bool RefuelDone { get; set; }
