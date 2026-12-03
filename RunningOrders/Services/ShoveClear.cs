@@ -23,6 +23,7 @@ namespace RunningOrders.Services
     // one the waypoint couples to.
     internal class ShoveClear(ICarService carService, UncouplingService uncouplingService, AutoEngineerService autoEngineerService)
     {
+        internal const string ErrorType = "Shoving clear";
         private const string Approaching = "Approaching ";
         private const float RetrySeconds = 3f;
         private const float StoppedSeconds = 5f;
@@ -33,6 +34,8 @@ namespace RunningOrders.Services
         private const float MinShoveMeters = 4f;
         private const float MaxShoveMeters = 10f;
         private const float CouplingTimeoutSeconds = 120f;
+        // While coupling, no end of the train this far from the car: the engineer is going round some other way.
+        private const float WanderMeters = 60f;
         // The shove ends when the engineer is done with it (no active waypoint) or the train has stood this long since it
         // was sent (held again by more cars beyond).
         private const float ShoveTimeoutSeconds = 30f;
@@ -74,7 +77,10 @@ namespace RunningOrders.Services
             catch (WaypointProcessingException e)
             {
                 Clear(wp);
-                ModLocator.ServiceProvider.GetService<WaypointResolver>().HandleProcessingError("Shoving clear", e, wp);
+                // Stop the train where it is: the order is the shove's own (or the waypoint the train can't reach),
+                // and Resume sends the waypoint again.
+                autoEngineerService.CancelActiveOrders(wp.Locomotive);
+                ModLocator.ServiceProvider.GetService<WaypointResolver>().HandleProcessingError(ErrorType, e, wp);
                 return true;
             }
         }
@@ -93,7 +99,7 @@ namespace RunningOrders.Services
             if (p.ShoveStage == ShoveStage.Coupling)
             {
                 ModLocator.Loader.Log($"Sending next waypoint for {wp.Locomotive.Ident} to couple to {car.Ident} and shove it clear");
-                autoEngineerService.SendToCouple(ordersHelper, car.LocationFor((LogicalEnd)p.ShovingEnd), car, (LogicalEnd)p.ShovingEnd);
+                autoEngineerService.SendToCoupleDirect(ordersHelper, car, (LogicalEnd)p.ShovingEnd);
             }
             else if (p.ShoveStage == ShoveStage.Shoving && !string.IsNullOrEmpty(p.ShoveMark))
             {
@@ -164,7 +170,7 @@ namespace RunningOrders.Services
             _stageSince[wp.Id] = Time.time;
             ModLocator.Loader.Log($"{wp.Locomotive.Ident} is held short of where it turns back by {car.Ident}; coupling to it to shove it clear");
             wp.StatusLabel = $"Shoving {car.Ident} clear";
-            autoEngineerService.SendToCouple(ordersHelper, car.LocationFor(end), car, end);
+            autoEngineerService.SendToCoupleDirect(ordersHelper, car, end);
             WaypointQueueController.Shared.UpdateWaypoint(wp);
             return true;
         }
@@ -174,13 +180,7 @@ namespace RunningOrders.Services
         {
             found = null;
             foundEnd = LogicalEnd.A;
-            Car first = train[0];
-            Car last = train[train.Count - 1];
-            Vector3[] ends =
-            [
-                Graph.Shared.GetPosition(first.LocationFor(LogicalEnd.A)), Graph.Shared.GetPosition(first.LocationFor(LogicalEnd.B)),
-                Graph.Shared.GetPosition(last.LocationFor(LogicalEnd.A)), Graph.Shared.GetPosition(last.LocationFor(LogicalEnd.B)),
-            ];
+            Vector3[] ends = TrainEnds(train);
             HashSet<string> inTrain = [.. train.Select(c => c.id)];
             float best = NearTrainMeters;
             foreach (Car candidate in TrainController.Shared.Cars)
@@ -211,12 +211,24 @@ namespace RunningOrders.Services
             return found != null;
         }
 
+        private static Vector3[] TrainEnds(List<Car> train)
+        {
+            Car first = train[0];
+            Car last = train[train.Count - 1];
+            return
+            [
+                Graph.Shared.GetPosition(first.LocationFor(LogicalEnd.A)), Graph.Shared.GetPosition(first.LocationFor(LogicalEnd.B)),
+                Graph.Shared.GetPosition(last.LocationFor(LogicalEnd.A)), Graph.Shared.GetPosition(last.LocationFor(LogicalEnd.B)),
+            ];
+        }
+
         private void TickCoupling(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
         {
             WaypointProgress p = wp.Progress;
             if (!TrainController.Shared.TryGetCarForId(p.ShovingCarId, out Car car))
             {
                 Clear(wp);
+                WaypointQueueController.Shared.UpdateWaypoint(wp);
                 return;
             }
             List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
@@ -225,6 +237,11 @@ namespace RunningOrders.Services
                 if (_stageSince.TryGetValue(wp.Id, out float since) && Time.time - since > CouplingTimeoutSeconds)
                 {
                     throw new WaypointProcessingException($"{wp.Locomotive.Ident} couldn't couple to {car.Ident} to shove it clear of where it has to turn back. Move {car.Ident} (or change the order) and resume.", wp);
+                }
+                Vector3 coupler = Graph.Shared.GetPosition(car.LocationFor((LogicalEnd)p.ShovingEnd));
+                if (TrainEnds(train).All(e => Vector3.Distance(e, coupler) > WanderMeters))
+                {
+                    throw new WaypointProcessingException($"{wp.Locomotive.Ident} can't reach {car.Ident} directly to shove it clear of where it has to turn back. Move {car.Ident} (or change the order) and resume.", wp);
                 }
                 if (!_stageSince.ContainsKey(wp.Id))
                 {
@@ -281,6 +298,7 @@ namespace RunningOrders.Services
             if (!TrainController.Shared.TryGetCarForId(p.ShovingCarId, out Car car))
             {
                 Clear(wp);
+                WaypointQueueController.Shared.UpdateWaypoint(wp);
                 return;
             }
             LogicalEnd end = (LogicalEnd)p.ShovingEnd;
@@ -305,6 +323,8 @@ namespace RunningOrders.Services
             ModLocator.Loader.Log($"{wp.Locomotive.Ident} shoved {car.Ident} clear and parted from it; carrying on to the waypoint");
             p.ShovedCarIds.Add(car.id);
             Clear(wp);
+            // Saved first: SendToFirstWaypoint reads the queue's own copy, which otherwise still says Uncoupling.
+            WaypointQueueController.Shared.UpdateWaypoint(wp);
             WaypointQueueController.Shared.SendToFirstWaypoint(entry);
         }
 

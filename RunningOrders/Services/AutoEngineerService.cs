@@ -84,6 +84,17 @@ namespace RunningOrders.Services
             ordersHelper.SetOrdersValue(null, null, null, null, waypoint);
         }
 
+        // A coupling order without the pose: the engineer takes the plain way to the car's coupler. The posed order lays
+        // the train out behind the coupler along the switches as they stand, and when that runs down another leg than the
+        // train is on, the engineer goes the long way round to arrive that way (a car just ahead of the train included).
+        public void SendToCoupleDirect(AutoEngineerOrdersHelper ordersHelper, Car car, Car.LogicalEnd end)
+        {
+            Car.End carEnd = car.LogicalToEnd(end);
+            Location mark = global::Model.AI.Waypoints.PosedWaypoint.CouplerMark(Graph.Shared.Current, car, carEnd);
+            var waypoint = new OrderWaypoint(Graph.LocationToString(mark), car.id, WaypointEnd.Nearest, Track.Search.BodyToward.Unspecified, null, 0f, carEnd);
+            ordersHelper.SetOrdersValue(null, null, null, null, waypoint);
+        }
+
         public void SendToWaypoint(BaseLocomotive loco, Location location, string coupleToCarId = null)
         {
             var ordersHelper = GetOrdersHelper(loco);

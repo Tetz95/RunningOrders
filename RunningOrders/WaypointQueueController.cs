@@ -696,7 +696,8 @@ namespace RunningOrders
         {
             ModLocator.Loader.Log($"Resuming the waypoint for {waypoint.Locomotive.Ident} after {waypoint.Errors.Count} error(s)");
             // The train stopped short of the waypoint (wrong track or coupling ends): send it there again.
-            bool resend = waypoint.Errors.Any(e => e.ErrorType == PatchWaypointMismatch.ErrorType);
+            // A shove clear that failed cancelled the order (ShoveClear): send the waypoint again too.
+            bool resend = waypoint.Errors.Any(e => e.ErrorType == PatchWaypointMismatch.ErrorType || e.ErrorType == ShoveClear.ErrorType);
             waypoint.Errors = [];
             waypoint.StatusLabel = "Running to waypoint";
             UpdateWaypoint(waypoint);
@@ -807,8 +808,12 @@ namespace RunningOrders
             if (waypoint.Progress.ShoveStage != ShoveStage.None)
             {
                 _shoveClear.Resend(waypoint, ordersHelper);
-                ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
-                return;
+                // The car gone meanwhile: the shove is dropped, and the waypoint goes out as usual below.
+                if (waypoint.Progress.ShoveStage != ShoveStage.None)
+                {
+                    ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
+                    return;
+                }
             }
 
             // Closing up to cars in the way (a reload, or the order sent again): the coupling order to that car again.
