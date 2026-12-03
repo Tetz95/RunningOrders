@@ -614,7 +614,11 @@ namespace RunningOrders.State
                 return;
             }
 
-            // When first waypoint was adjusted
+            // When first waypoint was adjusted. Not while shoving cars clear (ShoveClear): the order is the shove's own then.
+            if (newState.UnresolvedWaypoint.Progress.ShoveStage != ShoveStage.None)
+            {
+                return;
+            }
             (Location oldOrdersLocation, string oldOrdersCoupleToCarId) = _autoEngineerService.GetCurrentOrderWaypoint(oldState.Locomotive);
 
             if (oldOrdersLocation.IsValid)

@@ -1,0 +1,338 @@
+﻿using Model;
+using Model.AI;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Track;
+using UI.EngineControls;
+using UnityEngine;
+using RunningOrders.Model;
+using static Model.Car;
+
+namespace RunningOrders.Services
+{
+    // Shoving clear (user, 2026-12-02): a train has to run past a switch and turn back on its way to the waypoint, and
+    // standing cars just beyond keep it from clearing the switch. The engineer keeps its distance ("Lookin' at another
+    // train") and waits there for good (BEW 1000 behind NKP 45335 at Stenzel O3). A crew would shove the cars along a
+    // little: the train couples to the cut, shoves it about half a car length, sets it out again with its hand brakes on
+    // and carries on with the order. Only that once per cut: if the train is still held by it, the waypoint stops with an
+    // error, and moving the cars further is the player's to plan.
+    // Only when the planner itself says a car limits it ("Approaching <car>"), the train has stood for a while, the
+    // planner's route still turns back ahead (the cars stand before a turn-back, not before the mark: that is closing
+    // up, CoupleNearestOnApproach), the car is just off one end of the train, and its cut has no locomotive and isn't
+    // one the waypoint couples to.
+    internal class ShoveClear(ICarService carService, UncouplingService uncouplingService, AutoEngineerService autoEngineerService)
+    {
+        private const string Approaching = "Approaching ";
+        private const float RetrySeconds = 3f;
+        private const float StoppedSeconds = 5f;
+        // The blocking car's near coupler within this of one end of the train, in a straight line.
+        private const float NearTrainMeters = 30f;
+        // About half a car length, whatever the car (user: "only shove for about half a car-length").
+        private const float ShoveShare = 0.5f;
+        private const float MinShoveMeters = 4f;
+        private const float MaxShoveMeters = 10f;
+        private const float CouplingTimeoutSeconds = 120f;
+        // The shove ends when the engineer is done with it (no active waypoint) or the train has stood this long since it
+        // was sent (held again by more cars beyond).
+        private const float ShoveTimeoutSeconds = 30f;
+        // Still held by a cut it has already shoved for this long: the player's to sort out.
+        private const float StillHeldSeconds = 15f;
+        private const int PartingTicks = 10;
+
+        private readonly Dictionary<string, float> _tried = [];
+        private readonly Dictionary<string, float> _stageSince = [];
+        private readonly Dictionary<string, float> _heldSince = [];
+        private readonly Dictionary<string, int> _partingTicks = [];
+
+        // True while a shove is under way (or was just started): the queue tick leaves the waypoint alone then.
+        internal bool Tick(LocoWaypointState entry, AutoEngineerOrdersHelper ordersHelper)
+        {
+            ManagedWaypoint wp = entry.UnresolvedWaypoint;
+            if (wp == null || wp.Errors.Any())
+            {
+                return false;
+            }
+            WaypointProgress p = wp.Progress;
+            try
+            {
+                switch (p.ShoveStage)
+                {
+                    case ShoveStage.Coupling:
+                        TickCoupling(wp, ordersHelper);
+                        return true;
+                    case ShoveStage.Shoving:
+                        TickShoving(wp, ordersHelper);
+                        return true;
+                    case ShoveStage.Uncoupling:
+                        TickUncoupling(entry, wp);
+                        return true;
+                    default:
+                        return TryStart(wp, ordersHelper);
+                }
+            }
+            catch (WaypointProcessingException e)
+            {
+                Clear(wp);
+                ModLocator.ServiceProvider.GetService<WaypointResolver>().HandleProcessingError("Shoving clear", e, wp);
+                return true;
+            }
+        }
+
+        // The order sent again (a reload, a resume): the shove's own order for the stage it was in.
+        internal void Resend(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
+        {
+            WaypointProgress p = wp.Progress;
+            if (!TrainController.Shared.TryGetCarForId(p.ShovingCarId, out Car car))
+            {
+                ModLocator.Loader.Log($"{wp.Locomotive.Ident}: the car it was shoving clear is gone; carrying on");
+                Clear(wp);
+                return;
+            }
+            _stageSince[wp.Id] = Time.time;
+            if (p.ShoveStage == ShoveStage.Coupling)
+            {
+                ModLocator.Loader.Log($"Sending next waypoint for {wp.Locomotive.Ident} to couple to {car.Ident} and shove it clear");
+                autoEngineerService.SendToCouple(ordersHelper, car.LocationFor((LogicalEnd)p.ShovingEnd), car, (LogicalEnd)p.ShovingEnd);
+            }
+            else if (p.ShoveStage == ShoveStage.Shoving && !string.IsNullOrEmpty(p.ShoveMark))
+            {
+                ModLocator.Loader.Log($"Sending next waypoint for {wp.Locomotive.Ident} to shove {car.Ident} clear");
+                autoEngineerService.SendToWaypoint(ordersHelper, Graph.Shared.ResolveLocationString(p.ShoveMark));
+            }
+        }
+
+        private bool TryStart(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
+        {
+            if (wp.CurrentlyRefueling || wp.CurrentlyWaiting || wp.CurrentlyCouplingNearby
+                || !string.IsNullOrEmpty(wp.Progress.ClosingUpToCarId) || !autoEngineerService.HasActiveWaypoint(ordersHelper))
+            {
+                return false;
+            }
+            if (_tried.TryGetValue(wp.Id, out float tried) && Time.time - tried < RetrySeconds)
+            {
+                return false;
+            }
+            if (_tried.Count > 200)
+            {
+                _tried.Clear();
+                _heldSince.Clear();
+            }
+            _tried[wp.Id] = Time.time;
+
+            List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
+            if (train.Count == 0 || !train[0].IsStopped(StoppedSeconds) || !train[train.Count - 1].IsStopped(StoppedSeconds))
+            {
+                return false;
+            }
+            string status = autoEngineerService.GetPlannerStatus(wp.Locomotive as BaseLocomotive) ?? "";
+            if (!status.StartsWith(Approaching) || !ApproachRoute.TurnsBackAhead(wp))
+            {
+                return false;
+            }
+            if (!TryFindBlockingCar(train, status.Substring(Approaching.Length), out Car car, out LogicalEnd end))
+            {
+                return false;
+            }
+            List<Car> cut = carService.EnumerateCoupled(car);
+            if (cut.Any(c => c is BaseLocomotive)
+                || cut.Any(c => c.id == wp.CoupleToCarId || c.id == wp.Progress.CouplingCarId))
+            {
+                return false;
+            }
+            if (wp.Progress.ShovedCarIds.Contains(car.id))
+            {
+                string key = wp.Id + "|" + car.id;
+                if (!_heldSince.TryGetValue(key, out float since))
+                {
+                    _heldSince[key] = Time.time;
+                    return false;
+                }
+                if (Time.time - since < StillHeldSeconds)
+                {
+                    return false;
+                }
+                _heldSince.Remove(key);
+                throw new WaypointProcessingException($"{wp.Locomotive.Ident} shoved {car.Ident} half a car length but is still held short of where it has to turn back. Move {car.Ident} further (or change the order) and resume.", wp);
+            }
+
+            WaypointProgress p = wp.Progress;
+            p.ShovingCarId = car.id;
+            p.ShovingEnd = (int)end;
+            p.ShoveMark = null;
+            p.ShoveStage = ShoveStage.Coupling;
+            _stageSince[wp.Id] = Time.time;
+            ModLocator.Loader.Log($"{wp.Locomotive.Ident} is held short of where it turns back by {car.Ident}; coupling to it to shove it clear");
+            wp.StatusLabel = $"Shoving {car.Ident} clear";
+            autoEngineerService.SendToCouple(ordersHelper, car.LocationFor(end), car, end);
+            WaypointQueueController.Shared.UpdateWaypoint(wp);
+            return true;
+        }
+
+        // The car the planner names, standing just off one end of the train, and its end toward the train.
+        private bool TryFindBlockingCar(List<Car> train, string name, out Car found, out LogicalEnd foundEnd)
+        {
+            found = null;
+            foundEnd = LogicalEnd.A;
+            Car first = train[0];
+            Car last = train[train.Count - 1];
+            Vector3[] ends =
+            [
+                Graph.Shared.GetPosition(first.LocationFor(LogicalEnd.A)), Graph.Shared.GetPosition(first.LocationFor(LogicalEnd.B)),
+                Graph.Shared.GetPosition(last.LocationFor(LogicalEnd.A)), Graph.Shared.GetPosition(last.LocationFor(LogicalEnd.B)),
+            ];
+            HashSet<string> inTrain = [.. train.Select(c => c.id)];
+            float best = NearTrainMeters;
+            foreach (Car candidate in TrainController.Shared.Cars)
+            {
+                if (candidate.DisplayName != name || inTrain.Contains(candidate.id))
+                {
+                    continue;
+                }
+                foreach (LogicalEnd candidateEnd in new[] { LogicalEnd.A, LogicalEnd.B })
+                {
+                    if (candidate.CoupledTo(candidateEnd) != null)
+                    {
+                        continue;
+                    }
+                    Vector3 coupler = Graph.Shared.GetPosition(candidate.LocationFor(candidateEnd));
+                    foreach (Vector3 trainEnd in ends)
+                    {
+                        float distance = Vector3.Distance(coupler, trainEnd);
+                        if (distance < best)
+                        {
+                            best = distance;
+                            found = candidate;
+                            foundEnd = candidateEnd;
+                        }
+                    }
+                }
+            }
+            return found != null;
+        }
+
+        private void TickCoupling(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
+        {
+            WaypointProgress p = wp.Progress;
+            if (!TrainController.Shared.TryGetCarForId(p.ShovingCarId, out Car car))
+            {
+                Clear(wp);
+                return;
+            }
+            List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
+            if (!train.Contains(car))
+            {
+                if (_stageSince.TryGetValue(wp.Id, out float since) && Time.time - since > CouplingTimeoutSeconds)
+                {
+                    throw new WaypointProcessingException($"{wp.Locomotive.Ident} couldn't couple to {car.Ident} to shove it clear of where it has to turn back. Move {car.Ident} (or change the order) and resume.", wp);
+                }
+                if (!_stageSince.ContainsKey(wp.Id))
+                {
+                    _stageSince[wp.Id] = Time.time;
+                }
+                return;
+            }
+
+            // Coupled: the cut's far end, and the mark about half a car length beyond it.
+            LogicalEnd end = (LogicalEnd)p.ShovingEnd;
+            Car partner = car.CoupledTo(end);
+            int at = train.IndexOf(car);
+            int partnerAt = partner == null ? -1 : train.IndexOf(partner);
+            Car far = partnerAt >= 0 && partnerAt < at ? train[train.Count - 1] : train[0];
+            LogicalEnd farEnd = far.CoupledTo(LogicalEnd.A) == null ? LogicalEnd.A : LogicalEnd.B;
+            Location away = ApproachRoute.OrientedAwayFrom(far.LocationFor(farEnd), Graph.Shared.GetPosition(car.LocationFor(end)));
+            float shove = Mathf.Clamp(car.carLength * ShoveShare, MinShoveMeters, MaxShoveMeters);
+            Location mark = Graph.Shared.LocationByMoving(away, shove, checkSwitchAgainstMovement: false, stopAtEndOfTrack: true);
+
+            List<Car> cut = Cut(car, end);
+            foreach (Car c in cut)
+            {
+                c.SetHandbrake(false);
+            }
+            p.ShoveMark = Graph.LocationToString(mark);
+            p.ShoveStage = ShoveStage.Shoving;
+            _stageSince[wp.Id] = Time.time;
+            ModLocator.Loader.Log($"{wp.Locomotive.Ident} coupled to {car.Ident}; shoving {cut.Count} car(s) {shove:0.0} m along");
+            autoEngineerService.SendToWaypoint(ordersHelper, mark);
+            WaypointQueueController.Shared.UpdateWaypoint(wp);
+        }
+
+        private void TickShoving(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
+        {
+            List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
+            bool stopped = train[0].IsStopped(3f) && train[train.Count - 1].IsStopped(3f);
+            if (!_stageSince.TryGetValue(wp.Id, out float since))
+            {
+                _stageSince[wp.Id] = since = Time.time;
+            }
+            bool done = !autoEngineerService.HasActiveWaypoint(ordersHelper) || Time.time - since > ShoveTimeoutSeconds;
+            if (!stopped || !done || Time.time - since < 3f)
+            {
+                return;
+            }
+            wp.Progress.ShoveStage = ShoveStage.Uncoupling;
+            _partingTicks[wp.Id] = 0;
+            WaypointQueueController.Shared.UpdateWaypoint(wp);
+        }
+
+        private void TickUncoupling(LocoWaypointState entry, ManagedWaypoint wp)
+        {
+            WaypointProgress p = wp.Progress;
+            if (!TrainController.Shared.TryGetCarForId(p.ShovingCarId, out Car car))
+            {
+                Clear(wp);
+                return;
+            }
+            LogicalEnd end = (LogicalEnd)p.ShovingEnd;
+            bool inTrain = carService.EnumerateCoupled(wp.Locomotive).Contains(car);
+            if (inTrain)
+            {
+                _partingTicks.TryGetValue(wp.Id, out int ticks);
+                if (ticks == 0)
+                {
+                    uncouplingService.UncoupleAt(car, end);
+                }
+                else if (ticks > PartingTicks)
+                {
+                    Clear(wp);
+                    throw new WaypointProcessingException($"{wp.Locomotive.Ident} shoved {car.Ident} but couldn't part from it again; uncouple it by hand and resume.", wp);
+                }
+                _partingTicks[wp.Id] = ticks + 1;
+                return;
+            }
+
+            carService.SetHandbrakesOnCut(Cut(car, end));
+            ModLocator.Loader.Log($"{wp.Locomotive.Ident} shoved {car.Ident} clear and parted from it; carrying on to the waypoint");
+            p.ShovedCarIds.Add(car.id);
+            Clear(wp);
+            WaypointQueueController.Shared.SendToFirstWaypoint(entry);
+        }
+
+        // The cut from the car outward (away from the train), the order the hand brakes go on in.
+        private List<Car> Cut(Car car, LogicalEnd towardTrain)
+        {
+            var cut = new List<Car> { car };
+            HashSet<string> seen = [car.id];
+            Car current = car;
+            LogicalEnd outward = towardTrain == LogicalEnd.A ? LogicalEnd.B : LogicalEnd.A;
+            while (current.CoupledTo(outward) is Car next && seen.Add(next.id) && !(next is BaseLocomotive))
+            {
+                cut.Add(next);
+                // The next car's far end: the end not coupled to the one we came from.
+                outward = next.CoupledTo(LogicalEnd.A) == current ? LogicalEnd.B : LogicalEnd.A;
+                current = next;
+            }
+            return cut;
+        }
+
+        private void Clear(ManagedWaypoint wp)
+        {
+            WaypointProgress p = wp.Progress;
+            p.ShoveStage = ShoveStage.None;
+            p.ShovingCarId = null;
+            p.ShoveMark = null;
+            _stageSince.Remove(wp.Id);
+            _partingTicks.Remove(wp.Id);
+        }
+    }
+}

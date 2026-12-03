@@ -29,6 +29,7 @@ namespace RunningOrders
 
         private WaypointResolver _waypointResolver;
         private CoupleNearestOnApproach _coupleNearestOnApproach;
+        private ShoveClear _shoveClear;
         private RefuelService _refuelService;
         private ICarService _carService;
         private AutoEngineerService _autoEngineerService;
@@ -56,6 +57,7 @@ namespace RunningOrders
         {
             _waypointResolver = ModLocator.ServiceProvider.GetService<WaypointResolver>();
             _coupleNearestOnApproach = ModLocator.ServiceProvider.GetService<CoupleNearestOnApproach>();
+            _shoveClear = ModLocator.ServiceProvider.GetService<ShoveClear>();
             _refuelService = ModLocator.ServiceProvider.GetService<RefuelService>();
             _carService = ModLocator.ServiceProvider.GetService<ICarService>();
             _autoEngineerService = ModLocator.ServiceProvider.GetService<AutoEngineerService>();
@@ -139,6 +141,12 @@ namespace RunningOrders
                         entry.UnresolvedWaypoint = null;
                         ModStateManager.Shared.SaveLocoWaypointState(entry.LocomotiveId, entry);
                     }
+                    continue;
+                }
+
+                // Held short of a turn-back by standing cars: shove them clear (a shove under way runs its own orders).
+                if (entry.UnresolvedWaypoint != null && _shoveClear.Tick(entry, ordersHelper))
+                {
                     continue;
                 }
 
@@ -791,6 +799,14 @@ namespace RunningOrders
             {
                 ModLocator.Loader.Log($"{state.Locomotive?.Ident}: the {waypoint.RefuelLoadId} loader is already alongside the train; lining up from where it stands");
                 _refuelService.OrderToRefuel(waypoint, ordersHelper, out _);
+                ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
+                return;
+            }
+
+            // Shoving cars clear of a turn-back (a reload, or the order sent again): the shove's own order for its stage.
+            if (waypoint.Progress.ShoveStage != ShoveStage.None)
+            {
+                _shoveClear.Resend(waypoint, ordersHelper);
                 ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
                 return;
             }

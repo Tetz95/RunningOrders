@@ -35,6 +35,16 @@ namespace RunningOrders.Model
         public int ClosingUpEnd { get; set; }
         public bool ClosingUpUncoupled { get; set; }
 
+        // Shoving clear (ShoveClear): cars standing beyond a switch the train has to clear before it turns back are shoved
+        // about half a car length along. The car coupled to, its end toward the train, the stage, the mark the shove was
+        // sent to, and the cars already shoved for this waypoint (once each).
+        [JsonConverter(typeof(StringEnumConverter))]
+        public ShoveStage ShoveStage { get; set; } = ShoveStage.None;
+        public string ShovingCarId { get; set; }
+        public int ShovingEnd { get; set; }
+        public string ShoveMark { get; set; }
+        public List<string> ShovedCarIds { get; set; } = [];
+
         public bool CurrentlyRefueling { get; set; }
         public bool RefuelDone { get; set; }
         public List<string> RefuelLocoIdsQueue { get; set; } = [];
@@ -62,5 +72,13 @@ namespace RunningOrders.Model
 
         public string StatusLabel { get; set; } = "Inactive";
         public List<WaypointError> Errors { get; set; } = [];
+    }
+
+    public enum ShoveStage
+    {
+        None,
+        Coupling,
+        Shoving,
+        Uncoupling,
     }
 }

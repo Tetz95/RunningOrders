@@ -181,6 +181,12 @@ namespace RunningOrders
                 ServiceProvider.GetService<ICarService>()
                 ));
 
+            ServiceProvider.AddSingleton<ShoveClear>(new ShoveClear(
+                ServiceProvider.GetService<ICarService>(),
+                ServiceProvider.GetService<UncouplingService>(),
+                ServiceProvider.GetService<AutoEngineerService>()
+                ));
+
             ServiceProvider.AddSingleton<WaypointResolver>(new WaypointResolver(
                 ServiceProvider.GetService<UncouplingService>(),
                 ServiceProvider.GetService<RefuelService>(),
