@@ -39,13 +39,18 @@ namespace RunningOrders.Services
         // The shove ends when the engineer is done with it (no active waypoint) or the train has stood this long since it
         // was sent (held again by more cars beyond).
         private const float ShoveTimeoutSeconds = 30f;
-        // Still held by a cut it has already shoved for this long: the player's to sort out.
-        private const float StillHeldSeconds = 15f;
+        // Held short by the same car under the same order this long before a shove starts. The planner's status can
+        // still name a car from before a new order went out (a train that had just set out a car was "held" by it).
+        private const float HeldSeconds = 20f;
+        // Coupling, the train standing this long without having coupled: the engineer has stalled against the car.
+        private const float CouplingStalledSeconds = 15f;
+        // ...and no sooner than this into the coupling (releasing the brakes and loading up take a while at the start).
+        private const float CouplingStallCheckAfterSeconds = 30f;
         private const int PartingTicks = 10;
 
         private readonly Dictionary<string, float> _tried = [];
         private readonly Dictionary<string, float> _stageSince = [];
-        private readonly Dictionary<string, float> _heldSince = [];
+        private readonly Dictionary<string, (string key, float since)> _holdSeen = [];
         private readonly Dictionary<string, int> _partingTicks = [];
 
         // True while a shove is under way (or was just started): the queue tick leaves the waypoint alone then.
@@ -122,43 +127,28 @@ namespace RunningOrders.Services
             if (_tried.Count > 200)
             {
                 _tried.Clear();
-                _heldSince.Clear();
+                _holdSeen.Clear();
             }
             _tried[wp.Id] = Time.time;
-
-            List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
-            if (train.Count == 0 || !train[0].IsStopped(StoppedSeconds) || !train[train.Count - 1].IsStopped(StoppedSeconds))
+            if (!FindHold(wp, out Car car, out LogicalEnd end))
+            {
+                _holdSeen.Remove(wp.Id);
+                return false;
+            }
+            string holdKey = car.id + "|" + (ordersHelper.Orders.Waypoint?.LocationString ?? "");
+            if (!_holdSeen.TryGetValue(wp.Id, out var seen) || seen.key != holdKey)
+            {
+                _holdSeen[wp.Id] = (holdKey, Time.time);
+                return false;
+            }
+            if (Time.time - seen.since < HeldSeconds)
             {
                 return false;
             }
-            string status = autoEngineerService.GetPlannerStatus(wp.Locomotive as BaseLocomotive) ?? "";
-            if (!status.StartsWith(Approaching) || !ApproachRoute.TurnsBackAhead(wp))
-            {
-                return false;
-            }
-            if (!TryFindBlockingCar(train, status.Substring(Approaching.Length), out Car car, out LogicalEnd end))
-            {
-                return false;
-            }
-            List<Car> cut = carService.EnumerateCoupled(car);
-            if (cut.Any(c => c is BaseLocomotive)
-                || cut.Any(c => c.id == wp.CoupleToCarId || c.id == wp.Progress.CouplingCarId))
-            {
-                return false;
-            }
+            _holdSeen.Remove(wp.Id);
+            // Shoved once already and held by it again (for HeldSeconds): further moves are the player's.
             if (wp.Progress.ShovedCarIds.Contains(car.id))
             {
-                string key = wp.Id + "|" + car.id;
-                if (!_heldSince.TryGetValue(key, out float since))
-                {
-                    _heldSince[key] = Time.time;
-                    return false;
-                }
-                if (Time.time - since < StillHeldSeconds)
-                {
-                    return false;
-                }
-                _heldSince.Remove(key);
                 throw new WaypointProcessingException($"{wp.Locomotive.Ident} shoved {car.Ident} half a car length but is still held short of where it has to turn back. Move {car.Ident} further (or change the order) and resume.", wp);
             }
 
@@ -173,6 +163,30 @@ namespace RunningOrders.Services
             autoEngineerService.SendToCoupleDirect(ordersHelper, car, end);
             WaypointQueueController.Shared.UpdateWaypoint(wp);
             return true;
+        }
+
+        // The train stopped, the planner holding it short of a car standing just off one end of it, with a turn-back ahead,
+        // and the car's cut without a locomotive and not the waypoint's own coupling.
+        private bool FindHold(ManagedWaypoint wp, out Car car, out LogicalEnd end)
+        {
+            car = null;
+            end = LogicalEnd.A;
+            List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
+            if (train.Count == 0 || !train[0].IsStopped(StoppedSeconds) || !train[train.Count - 1].IsStopped(StoppedSeconds))
+            {
+                return false;
+            }
+            string status = autoEngineerService.GetPlannerStatus(wp.Locomotive as BaseLocomotive) ?? "";
+            if (!status.StartsWith(Approaching) || !ApproachRoute.TurnsBackAhead(wp))
+            {
+                return false;
+            }
+            if (!TryFindBlockingCar(train, status.Substring(Approaching.Length), out car, out end))
+            {
+                return false;
+            }
+            List<Car> cut = carService.EnumerateCoupled(car);
+            return !cut.Any(c => c is BaseLocomotive) && !cut.Any(c => c.id == wp.CoupleToCarId || c.id == wp.Progress.CouplingCarId);
         }
 
         // The car the planner names, standing just off one end of the train, and its end toward the train.
@@ -237,6 +251,11 @@ namespace RunningOrders.Services
                 if (_stageSince.TryGetValue(wp.Id, out float since) && Time.time - since > CouplingTimeoutSeconds)
                 {
                     throw new WaypointProcessingException($"{wp.Locomotive.Ident} couldn't couple to {car.Ident} to shove it clear of where it has to turn back. Move {car.Ident} (or change the order) and resume.", wp);
+                }
+                if (_stageSince.TryGetValue(wp.Id, out float started) && Time.time - started > CouplingStallCheckAfterSeconds
+                    && train[0].IsStopped(CouplingStalledSeconds) && train[train.Count - 1].IsStopped(CouplingStalledSeconds))
+                {
+                    throw new WaypointProcessingException($"{wp.Locomotive.Ident} stalled against {car.Ident} without coupling to it, so it couldn't shove it clear of where it has to turn back. Move {car.Ident} (or change the order) and resume.", wp);
                 }
                 Vector3 coupler = Graph.Shared.GetPosition(car.LocationFor((LogicalEnd)p.ShovingEnd));
                 if (TrainEnds(train).All(e => Vector3.Distance(e, coupler) > WanderMeters))
