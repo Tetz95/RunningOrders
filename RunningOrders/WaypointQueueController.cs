@@ -30,6 +30,7 @@ namespace RunningOrders
         private WaypointResolver _waypointResolver;
         private CoupleNearestOnApproach _coupleNearestOnApproach;
         private ShoveClear _shoveClear;
+        private PullAwayToCouple _pullAway;
         private RefuelService _refuelService;
         private ICarService _carService;
         private AutoEngineerService _autoEngineerService;
@@ -58,6 +59,7 @@ namespace RunningOrders
             _waypointResolver = ModLocator.ServiceProvider.GetService<WaypointResolver>();
             _coupleNearestOnApproach = ModLocator.ServiceProvider.GetService<CoupleNearestOnApproach>();
             _shoveClear = ModLocator.ServiceProvider.GetService<ShoveClear>();
+            _pullAway = ModLocator.ServiceProvider.GetService<PullAwayToCouple>();
             _refuelService = ModLocator.ServiceProvider.GetService<RefuelService>();
             _carService = ModLocator.ServiceProvider.GetService<ICarService>();
             _autoEngineerService = ModLocator.ServiceProvider.GetService<AutoEngineerService>();
@@ -141,6 +143,12 @@ namespace RunningOrders
                         entry.UnresolvedWaypoint = null;
                         ModStateManager.Shared.SaveLocoWaypointState(entry.LocomotiveId, entry);
                     }
+                    continue;
+                }
+
+                // Up against the car it couples to: easing off it first (the pull-away runs its own order, then the coupling).
+                if (entry.UnresolvedWaypoint != null && _pullAway.Tick(entry, ordersHelper))
+                {
                     continue;
                 }
 
@@ -804,6 +812,13 @@ namespace RunningOrders
                 return;
             }
 
+            // Easing off the car it couples to (a reload, or the order sent again): the pull-away's own order.
+            if (_pullAway.Resend(waypoint, ordersHelper))
+            {
+                ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
+                return;
+            }
+
             // Shoving cars clear of a turn-back (a reload, or the order sent again): the shove's own order for its stage.
             if (waypoint.Progress.ShoveStage != ShoveStage.None)
             {
@@ -822,6 +837,15 @@ namespace RunningOrders
             {
                 ModLocator.Loader.Log($"Sending next waypoint for {state.Locomotive?.Ident} to close up to {closeUpCar.Ident}");
                 _autoEngineerService.SendToCouple(ordersHelper, waypoint.Location, closeUpCar, (Car.LogicalEnd)waypoint.Progress.ClosingUpEnd);
+                ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
+                return;
+            }
+
+            // A waypoint on a car the train stands up against: ease off it first (PullAwayToCouple), then the waypoint goes
+            // out again as below. Posed or not: either way the engineer only pushed against the car, or didn't move at all.
+            if (!string.IsNullOrEmpty(waypoint.CoupleToCarId) && waypoint.TryResolveCoupleToCar(out Car againstCar)
+                && _pullAway.TryStart(waypoint, ordersHelper, againstCar, _carService.ClosestLogicalEndTo(againstCar, waypoint.Location), null))
+            {
                 ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
                 return;
             }

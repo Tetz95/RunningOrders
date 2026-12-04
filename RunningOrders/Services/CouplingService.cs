@@ -15,6 +15,9 @@ namespace RunningOrders.Services
     {
         private static readonly float AverageCarLengthMeters = 12.2f;
 
+        // Registered after this service (Loader), so looked up when first needed.
+        private static PullAwayToCouple PullAway => ModLocator.ServiceProvider.GetService<PullAwayToCouple>();
+
         public bool FindNearbyCoupling(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
         {
             if (!TryFindNearbyCar(wp, null, out Car car, out LogicalEnd end, out Location location, out string failure))
@@ -236,7 +239,11 @@ namespace RunningOrders.Services
             wp.CurrentlyCouplingNearby = true;
             wp.OverwriteLocation(location);
             ModLocator.Loader.Log($"Sending nearby coupling waypoint for {wp.Locomotive.Ident} to {location} with coupling to {car.Ident}");
-            autoEngineerService.SendToCouple(ordersHelper, location, car, end);
+            // Up against the car already: ease off it first, or the engineer only pushes against it.
+            if (!PullAway.TryStart(wp, ordersHelper, car, end, location))
+            {
+                autoEngineerService.SendToCouple(ordersHelper, location, car, end);
+            }
             WaypointQueueController.Shared.UpdateWaypoint(wp);
         }
 
@@ -295,7 +302,14 @@ namespace RunningOrders.Services
                 waypoint.OverwriteLocation(bestLocation);
                 WaypointQueueController.Shared.UpdateWaypoint(waypoint);
                 ModLocator.Loader.Log($"Sending target coupling waypoint for {waypoint.Locomotive.Ident} to {bestLocation} with coupling to {targetCar.Ident}");
-                autoEngineerService.SendToCouple(ordersHelper, bestLocation, targetCar, coupleEnd);
+                if (PullAway.TryStart(waypoint, ordersHelper, targetCar, coupleEnd, bestLocation))
+                {
+                    WaypointQueueController.Shared.UpdateWaypoint(waypoint);
+                }
+                else
+                {
+                    autoEngineerService.SendToCouple(ordersHelper, bestLocation, targetCar, coupleEnd);
+                }
                 return true;
             }
 

@@ -614,8 +614,10 @@ namespace RunningOrders.State
                 return;
             }
 
-            // When first waypoint was adjusted. Not while shoving cars clear (ShoveClear): the order is the shove's own then.
-            if (newState.UnresolvedWaypoint.Progress.ShoveStage != ShoveStage.None)
+            // When first waypoint was adjusted. Not while shoving cars clear (ShoveClear) or easing off a car to couple
+            // (PullAwayToCouple): the order is their own then.
+            if (newState.UnresolvedWaypoint.Progress.ShoveStage != ShoveStage.None
+                || !string.IsNullOrEmpty(newState.UnresolvedWaypoint.Progress.PullAwayMark))
             {
                 return;
             }

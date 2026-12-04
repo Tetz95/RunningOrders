@@ -181,6 +181,11 @@ namespace RunningOrders
                 ServiceProvider.GetService<ICarService>()
                 ));
 
+            ServiceProvider.AddSingleton<PullAwayToCouple>(new PullAwayToCouple(
+                ServiceProvider.GetService<ICarService>(),
+                ServiceProvider.GetService<AutoEngineerService>()
+                ));
+
             ServiceProvider.AddSingleton<ShoveClear>(new ShoveClear(
                 ServiceProvider.GetService<ICarService>(),
                 ServiceProvider.GetService<UncouplingService>(),

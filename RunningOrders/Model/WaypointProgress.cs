@@ -47,6 +47,15 @@ namespace RunningOrders.Model
         // The engineer's max speed when the shove started: a stall sets it to 0 (the game's "Stalled"), put back after.
         public int SpeedBeforeShove { get; set; }
 
+        // Pulling away to couple (PullAwayToCouple): the train stood up against the car it couples to and was sent a few
+        // metres off first. The mark it was sent to, the car and its end, the coupling order's mark, and the cars already
+        // pulled away from for this waypoint (once each).
+        public string PullAwayMark { get; set; }
+        public string PullAwayCarId { get; set; }
+        public int PullAwayEnd { get; set; }
+        public string PullAwayCoupleMark { get; set; }
+        public List<string> PulledAwayFromCarIds { get; set; } = [];
+
         public bool CurrentlyRefueling { get; set; }
         public bool RefuelDone { get; set; }
         public List<string> RefuelLocoIdsQueue { get; set; } = [];
