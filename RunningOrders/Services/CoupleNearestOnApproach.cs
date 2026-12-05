@@ -22,16 +22,38 @@ namespace RunningOrders.Services
         // A train stopped short couples to a car found ahead only if the car's coupler is this close to the mark, along the
         // track (a car on the next track over is near in a straight line, but not along the track).
         private const float HeldShortMeters = 20f;
+        // Held short by the same car under the same order this long before closing up (as ShoveClear): the planner's status
+        // can still name a car from before the order went out. krzychukoko, 2026-12-04: a train that had shoved a cut in and
+        // been uncoupled from it was sent elsewhere; the old status still said "Approaching" the cut, and the waypoint was
+        // moved onto its coupler, a meter from the train, with no route to it.
+        private const float HeldSeconds = 20f;
         private readonly Dictionary<string, float> _tried = [];
+        private readonly Dictionary<string, (string key, float since)> _holdSeen = [];
 
         // True when the coupling order went out (the waypoint is now a coupling to that car).
         // Held short of the mark by cars standing in the way (a stopping waypoint without coupling orders): the engineer
         // keeps its distance ("Lookin' at another train") and waits there, maybe still over a switch, and the train never
         // arrives (user, 2026-11-27). A crew would shove up to the cars: the train couples to the nearest of them, is parted
         // from it again at that joint (CloseUpStep), and the waypoint's orders run there. Only when the planner itself says
-        // a car on its route limits it ("Approaching <car>"), the train has stopped, and that car is between it and the mark.
+        // a car on its route limits it ("Approaching <car>"), the train has stopped, that car is on the route the engineer
+        // planned for this order, ahead of the train and short of the mark, and all of that has held for HeldSeconds.
         private bool TryCloseUp(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
         {
+            if (TryCloseUpNow(wp, ordersHelper, out bool held))
+            {
+                return true;
+            }
+            if (!held)
+            {
+                _holdSeen.Remove(wp.Id);
+            }
+            return false;
+        }
+
+        // held: the train is held short and the hold is being timed (keep its start).
+        private bool TryCloseUpNow(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, out bool held)
+        {
+            held = false;
             if (!wp.StopAtWaypoint || wp.HasAnyCouplingOrders || !string.IsNullOrEmpty(wp.CoupleToCarId)
                 || !string.IsNullOrEmpty(wp.Progress.ClosingUpToCarId))
             {
@@ -39,7 +61,13 @@ namespace RunningOrders.Services
             }
             if (_tried.TryGetValue(wp.Id, out float tried) && Time.time - tried < RetrySeconds)
             {
+                held = _holdSeen.ContainsKey(wp.Id);
                 return false;
+            }
+            if (_tried.Count > 200)
+            {
+                _tried.Clear();
+                _holdSeen.Clear();
             }
             _tried[wp.Id] = Time.time;
             try
@@ -69,10 +97,23 @@ namespace RunningOrders.Services
                 Location from = wp.Locomotive.OpsLocation;
                 if (!Track.Search.GraphRouteSearchExtension.TryFindDistance(Graph.Shared, from, coupler, out float toCar)
                     || !Track.Search.GraphRouteSearchExtension.TryFindDistance(Graph.Shared, from, wp.Location, out float toMark)
-                    || toMark <= toCar)
+                    || toMark <= toCar
+                    || !ApproachRoute.PlannedRouteRunsOver(wp, coupler))
                 {
                     return false;
                 }
+                held = true;
+                string holdKey = car.id + "|" + (ordersHelper.Orders.Waypoint?.LocationString ?? "");
+                if (!_holdSeen.TryGetValue(wp.Id, out var seen) || seen.key != holdKey)
+                {
+                    _holdSeen[wp.Id] = (holdKey, Time.time);
+                    return false;
+                }
+                if (Time.time - seen.since < HeldSeconds)
+                {
+                    return false;
+                }
+                _holdSeen.Remove(wp.Id);
                 ModLocator.Loader.Log($"{wp.Locomotive.Ident} is held short of the waypoint by {car.Ident}; closing up to it");
                 couplingService.SendCloseUp(wp, ordersHelper, car, end, coupler);
                 _tried.Remove(wp.Id);

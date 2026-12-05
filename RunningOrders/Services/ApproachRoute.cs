@@ -139,6 +139,63 @@ namespace RunningOrders.Services
             }
         }
 
+        // Whether the auto engineer has planned its route to this waypoint (the route ends at the mark) and that route runs
+        // over the point, ahead of the train's leading end. Right after an order goes out the planner still holds the
+        // route (and status) of the order before it, which may name a car standing off the other end of the train. When
+        // in doubt, no.
+        internal static bool PlannedRouteRunsOver(ManagedWaypoint wp, Location point)
+        {
+            try
+            {
+                AutoEngineerPlanner planner = (wp.Locomotive as BaseLocomotive)?.AutoEngineerPlanner;
+                List<RouteSearch.Step> route = planner == null || PlannerRoute == null || PlannerStartStep == null ? null : PlannerRoute(planner);
+                TrackSegment segment = point.segment;
+                if (route == null || route.Count < 2 || segment == null)
+                {
+                    return false;
+                }
+                Graph graph = Graph.Shared;
+                if (Vector3.Distance(route[route.Count - 1].Position, graph.GetPosition(wp.Location)) > 2f)
+                {
+                    return false;
+                }
+                int start = Math.Max(0, PlannerStartStep(planner));
+                if (start >= route.Count - 1)
+                {
+                    return false;
+                }
+                bool onRoute = false;
+                for (int i = start; i < route.Count && !onRoute; i++)
+                {
+                    onRoute = route[i].Location.segment == segment
+                        || i > start && route[i].Node != null && route[i - 1].Node != null
+                        && (route[i].Node == segment.a && route[i - 1].Node == segment.b || route[i].Node == segment.b && route[i - 1].Node == segment.a);
+                }
+                if (!onRoute)
+                {
+                    return false;
+                }
+                // Ahead of the start, the way the route sets off (a coupler just behind the start allowed for).
+                Vector3 from = route[start].Position;
+                Vector3 pointAt = graph.GetPosition(point);
+                for (int i = start + 1; i < route.Count; i++)
+                {
+                    Vector3 way = route[i].Position - from;
+                    if (way.magnitude > 1f)
+                    {
+                        return Vector3.Dot(pointAt - from, way.normalized) > -AheadToleranceMeters;
+                    }
+                }
+                return false;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private const float AheadToleranceMeters = 2f;
+
         // The location facing away from a point (where the train comes from), so moving from it runs beyond.
         internal static Location OrientedAwayFrom(Location location, Vector3 point)
         {

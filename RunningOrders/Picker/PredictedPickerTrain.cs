@@ -109,10 +109,15 @@ namespace RunningOrders
         // later in the queue the train comes from wherever the earlier waypoints leave it, so where an earlier leg turns
         // it round, the previewed pose came out reversed. While picking such a waypoint both use the predicted train.
         // NearSideOf's own private helpers, so the side is worked out exactly as the game does, from the predicted train.
+        // Plain CreateDelegate, not Harmony's MethodDelegate: the game loads only the first 0Harmony.dll a mod brings, and an
+        // older one has no MethodDelegate(MethodInfo, object, bool, Type[]), which turned these features off (krzychukoko,
+        // 2026-12-04: MissingMethodException at load).
         private static readonly System.Func<IGraphView, Location, TrackSegment.End, float, Location> StepInto =
-            ModLifecycle.Reflect("PredictedPickerTrain.StepInto", () => AccessTools.MethodDelegate<System.Func<IGraphView, Location, TrackSegment.End, float, Location>>(AccessTools.Method(typeof(WaypointPoseCycle), "StepInto")));
+            ModLifecycle.Reflect("PredictedPickerTrain.StepInto", () => (System.Func<IGraphView, Location, TrackSegment.End, float, Location>)System.Delegate.CreateDelegate(
+                typeof(System.Func<IGraphView, Location, TrackSegment.End, float, Location>), AccessTools.Method(typeof(WaypointPoseCycle), "StepInto")));
         private static readonly System.Func<IGraphView, Location, TrackSegment.End, Vector3> DirectionToward =
-            ModLifecycle.Reflect("PredictedPickerTrain.DirectionToward", () => AccessTools.MethodDelegate<System.Func<IGraphView, Location, TrackSegment.End, Vector3>>(AccessTools.Method(typeof(WaypointPoseCycle), "DirectionToward")));
+            ModLifecycle.Reflect("PredictedPickerTrain.DirectionToward", () => (System.Func<IGraphView, Location, TrackSegment.End, Vector3>)System.Delegate.CreateDelegate(
+                typeof(System.Func<IGraphView, Location, TrackSegment.End, Vector3>), AccessTools.Method(typeof(WaypointPoseCycle), "DirectionToward")));
 
         [HarmonyPrefix]
         [HarmonyPatch(typeof(WaypointPoseCycle), nameof(WaypointPoseCycle.NearSideOf))]
