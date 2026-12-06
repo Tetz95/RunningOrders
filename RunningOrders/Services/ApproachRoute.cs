@@ -111,6 +111,37 @@ namespace RunningOrders.Services
             return Vector3.Distance(approachFrom, waypointAt) > 2f;
         }
 
+        // Whether the auto engineer's route ends at the target (its route target location) and runs there without turning
+        // back. When in doubt, no.
+        internal static bool OnLastLegTo(AutoEngineerPlanner planner, Location target)
+        {
+            try
+            {
+                List<RouteSearch.Step> route = planner == null || PlannerRoute == null || PlannerStartStep == null ? null : PlannerRoute(planner);
+                if (route == null || route.Count < 2)
+                {
+                    return false;
+                }
+                if (Vector3.Distance(route[route.Count - 1].Position, Graph.Shared.GetPosition(target)) > 3f)
+                {
+                    return false;
+                }
+                int start = Math.Max(0, PlannerStartStep(planner));
+                for (int i = start + 1; i < route.Count; i++)
+                {
+                    if (route[i].Direction != route[i - 1].Direction)
+                    {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         // Whether the auto engineer's route still turns back ahead of the train (it has a switch to clear first). When in
         // doubt, no.
         internal static bool TurnsBackAhead(ManagedWaypoint wp)

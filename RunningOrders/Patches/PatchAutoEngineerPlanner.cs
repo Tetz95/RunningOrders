@@ -21,6 +21,7 @@ namespace RunningOrders
         [HarmonyPostfix]
         [HarmonyPatch("CheckWaypointArrival")]
         private static void CheckWaypointArrivalPostfix(
+            AutoEngineerPlanner __instance,
             ref WaypointArrival __result,
             BaseLocomotive ____locomotive,
             Graph ____graph,
@@ -31,31 +32,99 @@ namespace RunningOrders
             if (__result != WaypointArrival.NotYet)
                 return;
             bool arrived = false;
-            IsWaypointSatisfiedPostfix(ref arrived, ____locomotive, ____graph, ref ____routeTargetLocation);
+            IsWaypointSatisfiedPostfix(__instance, ref arrived, ____locomotive, ____graph, ref ____routeTargetLocation);
             if (arrived)
                 __result = WaypointArrival.Arrived;
         }
 
-        // Per waypoint: whether the route to the waypoint after it runs over it (worked out once).
+        // Per waypoint and the waypoint after it: whether the route to that one runs over this one (worked out once).
         private static readonly Dictionary<string, bool> _nextRouteRunsOver = new Dictionary<string, bool>();
 
         private static bool NextRouteRunsOver(BaseLocomotive locomotive, ManagedWaypoint managed)
         {
-            if (_nextRouteRunsOver.TryGetValue(managed.Id, out bool known))
-                return known;
             LocoWaypointState state = ModStateManager.Shared.GetLocoWaypointState(locomotive.id);
             int index = state.Waypoints.FindIndex(w => w.Id == managed.Id);
             if (index < 0 || index + 1 >= state.Waypoints.Count)
                 return false;
-            bool runsOver = ApproachRoute.RouteRunsOverWaypoint(managed, state.Waypoints[index + 1].Location);
+            ManagedWaypoint next = state.Waypoints[index + 1];
+            string key = managed.Id + "|" + next.Id + "|" + next.LocationString;
+            if (_nextRouteRunsOver.TryGetValue(key, out bool known))
+                return known;
+            bool runsOver = ApproachRoute.RouteRunsOverWaypoint(managed, next.Location);
             if (_nextRouteRunsOver.Count > 200)
                 _nextRouteRunsOver.Clear();
-            _nextRouteRunsOver[managed.Id] = runsOver;
+            _nextRouteRunsOver[key] = runsOver;
             ModLocator.Loader.LogDebug($"{locomotive.Ident}: non-stop waypoint {managed.Id}: next waypoint's route {(runsOver ? "runs over it; handing over early" : "doesn't run over it")}");
             return runsOver;
         }
 
+        // Non-stop waypoints whose target the train has seen ahead of it on its last leg in, running: waypoint id -> where
+        // the target was and which end of the train led.
+        private static readonly Dictionary<string, (Vector3 target, bool leadA)> _targetAhead = new Dictionary<string, (Vector3, bool)>();
+
+        // Whether the train has run over the target: it saw the target ahead on its last leg in and has kept running the
+        // same way since, and now the target is under or behind it. The game counts a posed waypoint only with the train's
+        // end within a metre of the target, checked once a second: a train running through at speed missed it, and
+        // since its stop had been taken out it ran on, the waypoint still unmet, the game looking for a way back to it.
+        private static bool RanOverTarget(AutoEngineerPlanner planner, BaseLocomotive locomotive, Graph graph, ManagedWaypoint managed, Location target)
+        {
+            float speed = Mathf.Abs(locomotive.velocity);
+            if (!(speed > 0.5f))
+            {
+                _targetAhead.Remove(managed.Id);
+                return false;
+            }
+            bool leadA = locomotive.EndToLogical(locomotive.velocity >= 0f ? Car.End.F : Car.End.R) == Car.LogicalEnd.A;
+            Car first = null;
+            Car last = null;
+            foreach (Car car in locomotive.EnumerateCoupled(Car.LogicalEnd.A))
+            {
+                first = car;
+                break;
+            }
+            foreach (Car car in locomotive.EnumerateCoupled(Car.LogicalEnd.B))
+            {
+                last = car;
+                break;
+            }
+            if (first == null || last == null)
+                return false;
+            Location endA = first.LocationFor(Car.LogicalEnd.A);
+            Location endB = last.LocationFor(Car.LogicalEnd.B);
+            Location lead = leadA ? endA : endB;
+            Location trail = leadA ? endB : endA;
+            if (!graph.CheckSameRoute(lead, trail, 10000f, out float length))
+                return false;
+            float limit = length + 50f + 3f * speed;
+            bool leadFound = graph.CheckSameRoute(lead, target, limit, out float toLead);
+            bool trailFound = graph.CheckSameRoute(trail, target, limit, out float toTrail);
+            if (!leadFound && !trailFound)
+                return false;
+            Vector3 targetAt = graph.GetPosition(target);
+            // Ahead: the trailing end is a train length further from it than the leading end.
+            if (leadFound && (!trailFound || toTrail >= toLead + length - 1f))
+            {
+                if (ApproachRoute.OnLastLegTo(planner, target))
+                {
+                    if (!_targetAhead.ContainsKey(managed.Id))
+                        ModLocator.Loader.LogDebug($"{locomotive.Ident}: non-stop waypoint {managed.Id} ahead on the last leg in ({toLead:F0} m)");
+                    if (_targetAhead.Count > 200)
+                        _targetAhead.Clear();
+                    _targetAhead[managed.Id] = (targetAt, leadA);
+                }
+                return false;
+            }
+            if (!_targetAhead.TryGetValue(managed.Id, out var seen))
+                return false;
+            _targetAhead.Remove(managed.Id);
+            if (seen.leadA != leadA || Vector3.Distance(seen.target, targetAt) > 3f)
+                return false;
+            ModLocator.Loader.LogDebug($"{locomotive.Ident}: ran over non-stop waypoint {managed.Id} at {locomotive.VelocityMphAbs:F0} mph");
+            return true;
+        }
+
         private static void IsWaypointSatisfiedPostfix(
+            AutoEngineerPlanner planner,
             ref bool __result,
             BaseLocomotive ____locomotive,
             Graph ____graph,
@@ -74,21 +143,29 @@ namespace RunningOrders
                 if (!WaypointQueueController.Shared.TryGetActiveWaypointFor(____locomotive, out ManagedWaypoint managed))
                     return;
 
-                if (managed.StopAtWaypoint || managed.WaypointTargetSpeed <= 0)
-                    return;
-
-                // Below 35 mph only a waypoint the next one's route runs over: 2026.1's engineer brakes for the end of its
-                // route, which is this waypoint, so a non-stop waypoint was passed at a crawl (4 mph for a 10 mph target)
-                // unless the next waypoint goes out before the braking starts. Its route running over this waypoint's
-                // track means the train still gets there, whichever way it goes on.
-                float speedMph = ____locomotive.VelocityMphAbs;
-                if (speedMph < HighSpeedMphThreshold && !NextRouteRunsOver(____locomotive, managed))
+                // A passing limit of 0 is a stop (the route profile keeps the train's stop there); without a limit the
+                // figure isn't used.
+                if (managed.StopAtWaypoint || managed.WillLimitPassingSpeed && managed.WaypointTargetSpeed <= 0)
                     return;
 
                 if (!____routeTargetLocation.HasValue || ____graph == null)
                     return;
 
                 Location targetLoc = ____routeTargetLocation.Value;
+
+                // Handed over early (25 m out) at 35 mph and up, or below it when the next waypoint's route runs over
+                // this one: 2026.1's engineer brakes for the end of its route, which is this waypoint, so a non-stop
+                // waypoint was passed at a crawl (4 mph for a 10 mph target) unless the next waypoint goes out before
+                // the braking starts. Its route running over this waypoint's track means the train still gets there,
+                // whichever way it goes on. Otherwise (the last waypoint, or the next one back the other way) it counts
+                // once the train has run over it.
+                float speedMph = ____locomotive.VelocityMphAbs;
+                if (speedMph < HighSpeedMphThreshold && !NextRouteRunsOver(____locomotive, managed))
+                {
+                    if (RanOverTarget(planner, ____locomotive, ____graph, managed, targetLoc))
+                        __result = true;
+                    return;
+                }
 
                 bool isWithinRadius;
                 try
