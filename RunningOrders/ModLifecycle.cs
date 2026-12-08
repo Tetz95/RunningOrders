@@ -1,16 +1,16 @@
 // ModLifecycle.cs - shared by Tetz95's 0.6 DLL mods (master copy: projects/Railroader/ModLifecycle.cs; each mod carries
 // a copy, kept in sync by hand). The loading rules of MOD-CODE-CHECKLIST.md (rules 3-6), from Ashenmare's audit of
 // Locomotive Traction 2.10.0:
-//   3. unloading really unloads: Stop() takes the patches off, Resume() puts them back (the mod re-adds its own UI);
+//   3. no unloading mid-session: the mod starts once and stays until restart (Ashenmare, 2026-12-07: taking patches
+//      off and putting them back mid-session can crash the game, above all in the map editor);
 //   4. one broken patch costs one feature: PatchAll() patches class by class;
 //   5. no throwing static initializers: Reflect() looks a game member up once, logs if it's gone and returns null;
 //   6. LogOnce() for errors in paths that run every frame.
 // Usage, in the mod's entry point:
-//   OnModLoad:   if (started) { Main.Resume(context); return; }   (first time: Main.Start)
-//   OnModUnload: Main.Stop();
+//   OnModLoad:   if (started) return; started = true; Main.Start
+//   OnModUnload: nothing
 //   Main.Start:  ModLifecycle.Init(id, msg => log.Info(msg), (msg, ex) => log.Error(ex, msg)); ModLifecycle.Patch(); ...
-//   Main.Stop:   remove settings section / UI, Active = false, ModLifecycle.Unpatch();
-//   Main.Resume: ModLifecycle.Patch(); re-add settings section / UI, Active = true; reset run-once latches.
+// Unpatch() is only for a mod that gives up at start; never call it from OnModUnload.
 using System;
 using System.Collections.Generic;
 using System.Reflection;
@@ -23,8 +23,8 @@ internal static class ModLifecycle
 	private static Action<string, Exception> _error;
 	private static readonly HashSet<string> Logged = new HashSet<string>();
 
-	// False between OnModUnload and the next OnModLoad: code the patches don't cover (event handlers, MonoBehaviours,
-	// console commands, key bindings) checks it and does nothing.
+	// True once patched (false again only if the mod gives up and calls Unpatch): code the patches don't cover (event
+	// handlers, MonoBehaviours, console commands, key bindings) checks it.
 	internal static bool Active { get; private set; }
 
 	internal static string Id => _harmony?.Id;
@@ -86,7 +86,7 @@ internal static class ModLifecycle
 
 	internal static Harmony Harmony => _harmony;
 
-	// OnModUnload: every patch of this mod's Harmony id comes off (an unticked mod leaves the game as it is without it).
+	// Every patch of this mod's Harmony id comes off: only for a mod that gives up at start, never from OnModUnload.
 	internal static void Unpatch()
 	{
 		Active = false;

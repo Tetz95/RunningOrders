@@ -28,8 +28,9 @@ namespace RunningOrders
 
         internal ServiceProvider ServiceProvider { get; private set; }
 
-        // Static: a reload (OnModUnload, then OnModLoad on a new loader) on a map that stays loaded gets no MapDidLoad, and
-        // its windows were never registered.
+        private static bool started;
+
+        // A first load on a map that's already loaded gets no MapDidLoad: its windows are registered at once.
         private static bool MapHasLoaded = false;
 
         private IDisposable _mapWillUnloadSubscription;
@@ -38,8 +39,6 @@ namespace RunningOrders
 
         public GameObject RouteStorageGO { get; private set; }
 
-        // Disposed on unload: the game reloads mods mid-session (OnModUnload, then OnModLoad on a new loader), and the old
-        // loader's handler would still run on map load against windows destroyed with it.
         private IDisposable _mapDidLoadSubscription;
 
         public static string QueueStorageGOName = "WaypointQueueStateStorage";
@@ -47,6 +46,16 @@ namespace RunningOrders
 
         public void OnModLoad(IModContext modContext)
         {
+            // The game reloads every mod when the mod set changes mid-session (OnModUnload, then OnModLoad on a new loader,
+            // in the same process, statics intact): it starts once and stays as it is until the game restarts. Taking
+            // patches off and putting them back mid-session can crash the game, above all in the map editor (Ashenmare,
+            // 2026-12-07), so a mod unticked mid-session runs on until restart.
+            if (started)
+            {
+                return;
+            }
+            started = true;
+
             if (ModContext != null)
             {
                 modContext.Log.Warning("Running Orders is already loaded!");
@@ -128,17 +137,17 @@ namespace RunningOrders
                 modContext.Log.Error(ex, "Settings section (Preferences > Mods):");
             }
 
-            // Loaded again while a railroad is loaded (the mod set changed without a game load): its queues back.
+            // First loaded while a railroad is loaded (no game load follows): the storages now.
             try
             {
                 if (StateManager.Shared != null && StateManager.Shared.HasRestoredProperties && ModStateManager.Shared != null)
                 {
-                    ModStateManager.Shared.ResumeMidWorld();
+                    ModStateManager.Shared.StartMidWorld();
                 }
             }
             catch (Exception ex)
             {
-                modContext.Log.Error(ex, "Restoring the queues after the mod reload:");
+                modContext.Log.Error(ex, "Preparing the queue storage with a railroad loaded:");
             }
         }
 
@@ -201,43 +210,10 @@ namespace RunningOrders
                 ));
         }
 
+        // Nothing comes off (see OnModLoad): only the settings are saved.
         public void OnModUnload()
         {
             ModLocator.Settings.Save();
-
-            _mapDidLoadSubscription?.Dispose();
-            _mapDidLoadSubscription = null;
-            _mapWillUnloadSubscription?.Dispose();
-            _mapWillUnloadSubscription = null;
-
-            try
-            {
-                ModStateManager.Shared?.Unload();
-            }
-            catch (Exception ex)
-            {
-                LogError(ex, "Unloading the queue storage:");
-            }
-
-            try
-            {
-                SettingsUi.Stop();
-            }
-            catch (Exception ex)
-            {
-                LogError(ex, "Removing the settings section:");
-            }
-
-            ModLifecycle.Unpatch();
-
-            if (Instance != null) UnityEngine.Object.DestroyImmediate(Instance.gameObject);
-            Instance = null;
-
-            if (QueueStorageGO != null) UnityEngine.Object.DestroyImmediate(QueueStorageGO.gameObject);
-            QueueStorageGO = null;
-
-            if (RouteStorageGO != null) UnityEngine.Object.DestroyImmediate(RouteStorageGO.gameObject);
-            RouteStorageGO = null;
         }
 
         private void OnMapDidLoad(MapDidLoadEvent @event)
