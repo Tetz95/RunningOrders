@@ -672,6 +672,19 @@ namespace RunningOrders
             }
         }
 
+        // A change made in the waypoint window (or the picker it starts). The window's copy can be older than the queue's
+        // (ManagedWaypoint.KeepProgressOf): an option change keeps the queue's progress, a new mark starts the waypoint over.
+        public void UpdateWaypointFromWindow(ManagedWaypoint waypoint)
+        {
+            ManagedWaypoint live = ModStateManager.Shared.GetLocoWaypointState(waypoint.LocomotiveId)?.Waypoints?.Find(w => w.Id == waypoint.Id);
+            if (live != null && !ReferenceEquals(live, waypoint) && !waypoint.ProgressRestarted)
+            {
+                waypoint.KeepProgressOf(live);
+            }
+            waypoint.ProgressRestarted = false;
+            UpdateWaypoint(waypoint);
+        }
+
         public void UpdateWaypoint(ManagedWaypoint waypoint)
         {
             LocoWaypointState state = ModStateManager.Shared.GetLocoWaypointState(waypoint.LocomotiveId);

@@ -71,6 +71,43 @@ namespace RunningOrders
             return $"#{i} {name} = {property.GetValue(waypoint)}";
         }
 
+        // Moves waypoint #index with the picker as the player does (a copy, as the window holds it): new mark, car to couple
+        // to ("" for none), no pose.
+        public static string Repick(string loco, string location, string coupleToCarId, string index)
+        {
+            if (!TryLoco(loco, out BaseLocomotive locomotive, out string error)) return error;
+            List<ManagedWaypoint> waypoints = State(locomotive).Waypoints;
+            int i = int.Parse(index, CultureInfo.InvariantCulture);
+            if (i >= waypoints.Count) return "no waypoint " + i;
+            ManagedWaypoint copy = ManagedWaypoint.FromPropertyValue(waypoints[i].ToPropertyValue());
+            copy.Repick(Resolve(location), CarId(coupleToCarId), null);
+            WaypointQueueController.Shared.UpdateWaypointFromWindow(copy);
+            return $"#{i} moved to {location}{(string.IsNullOrEmpty(coupleToCarId) ? "" : " coupling to " + coupleToCarId)}; after coupling {copy.PostCouplingCutMode} {copy.UncouplingMode} {copy.NumberOfCarsToCut}";
+        }
+
+        // Sets one option of waypoint #index the way the waypoint window does, on its own copy. stale "old": the copy is
+        // from before the waypoint was sent (its progress empty), as a window built earlier holds it.
+        public static string SetFromWindow(string loco, string name, string value, string index, string stale)
+        {
+            if (!TryLoco(loco, out BaseLocomotive locomotive, out string error)) return error;
+            List<ManagedWaypoint> waypoints = State(locomotive).Waypoints;
+            int i = int.Parse(index, CultureInfo.InvariantCulture);
+            if (i >= waypoints.Count) return "no waypoint " + i;
+            ManagedWaypoint copy = ManagedWaypoint.FromPropertyValue(waypoints[i].ToPropertyValue());
+            string before = $"pull-away {waypoints[i].Progress.PullAwayMark ?? "none"}, step {waypoints[i].Progress.Step}";
+            if (stale == "old" || stale == "raw") copy.ForgetProgress();
+            PropertyInfo property = AccessTools.Property(typeof(ManagedWaypoint), name);
+            if (property == null || !property.CanWrite) return "no option " + name;
+            object parsed = property.PropertyType.IsEnum ? Enum.Parse(property.PropertyType, value, true)
+                : Convert.ChangeType(value, property.PropertyType, CultureInfo.InvariantCulture);
+            property.SetValue(copy, parsed);
+            // raw: stored as the window did before 3.3.7, its old progress and all
+            if (stale == "raw") WaypointQueueController.Shared.UpdateWaypoint(copy);
+            else WaypointQueueController.Shared.UpdateWaypointFromWindow(copy);
+            ManagedWaypoint now = State(locomotive).Waypoints[i];
+            return $"#{i} {name} = {property.GetValue(copy)} from a {stale} copy; queue before: {before}; after: pull-away {now.Progress.PullAwayMark ?? "none"}, step {now.Progress.Step}";
+        }
+
         // Realistic Steam and Fuel Use's view of the loco (fire, pressure, can it start), and the first waypoint's step.
         public static string Fire(string loco)
         {

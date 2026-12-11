@@ -189,7 +189,51 @@ namespace RunningOrders
         {
             Order.Mark = Graph.LocationToString(loc.Clamped());
             Progress = new WaypointProgress();
+            ProgressRestarted = true;
         }
+
+        // The player moved the waypoint with the picker: a new mark, car to couple to and pose. What to do after coupling
+        // stays as the player set it (user, 2026-12-09: moving a waypoint onto the car turned its drop-off off).
+        public void Repick(Location loc, string coupleToCarId, QueuedPose pose)
+        {
+            if (!string.IsNullOrEmpty(coupleToCarId))
+            {
+                PostCoupleCutType cut = PostCouplingCutMode;
+                UncoupleMode cutMode = UncouplingMode;
+                ClearCoupling();
+                if (cut != PostCoupleCutType.None)
+                {
+                    PostCouplingCutMode = cut;
+                    UncouplingMode = cutMode;
+                }
+            }
+            SetMark(loc);
+            CoupleToCarId = coupleToCarId;
+            Pose = pose;
+            ClearRefueling();
+        }
+
+        // Set when the waypoint starts over (SetMark); not stored. WaypointWindow keeps the fresh progress then.
+        [JsonIgnore]
+        internal bool ProgressRestarted { get; set; }
+
+        // The waypoint window edits its own copy of a waypoint, which can be older than the queue's: the queue stores its
+        // copy as the train works the waypoint (a car found to couple to, easing off a car, the step reached). Saving the
+        // window's copy put that old progress back (user, 2026-12-09: a drop-off ticked while BEW 1000 eased off MR 21197
+        // to couple wiped the pull-away, and the waypoint went on as if coupled). An option change keeps the queue's
+        // progress; a removed coupling takes its search result with it.
+        internal void KeepProgressOf(ManagedWaypoint live)
+        {
+            Progress = live.Progress;
+            if (!HasAnyCouplingOrders && string.IsNullOrEmpty(Order.CoupleToCarId))
+            {
+                Progress.CouplingCarId = null;
+                Progress.SearchDone = false;
+            }
+        }
+
+        // Tests (HarnessApi): a copy as the window held it before the waypoint was sent.
+        internal void ForgetProgress() => Progress = new WaypointProgress();
 
         // ---------- Movement ----------
 

@@ -251,16 +251,7 @@ namespace RunningOrders.UI
 
         private void AdjustWaypoint(Location newLocation, string newCoupleToCarId)
         {
-            if (!String.IsNullOrEmpty(newCoupleToCarId))
-            {
-                _waypoint.ClearCoupling();
-            }
-
-            _waypoint.SetMark(newLocation);
-            _waypoint.CoupleToCarId = newCoupleToCarId;
-            _waypoint.Pose = _pickedPose;
-
-            _waypoint.ClearRefueling();
+            _waypoint.Repick(newLocation, newCoupleToCarId, _pickedPose);
 
             _refuelService.CheckNearbyFuelLoaders(_waypoint);
 

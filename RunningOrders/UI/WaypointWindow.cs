@@ -329,7 +329,7 @@ namespace RunningOrders.UI
 
         private void OnWaypointChange(ManagedWaypoint waypoint)
         {
-            WaypointQueueController.Shared.UpdateWaypoint(waypoint);
+            WaypointQueueController.Shared.UpdateWaypointFromWindow(waypoint);
         }
 
         private void OnWaypointDelete(ManagedWaypoint waypoint)
