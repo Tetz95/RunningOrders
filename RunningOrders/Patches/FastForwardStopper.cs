@@ -13,6 +13,14 @@ namespace RunningOrders
         private static readonly AccessTools.FieldRef<TimeWindow, FastForwardSession> SessionRef =
             ModLifecycle.Reflect("FastForwardStopper.SessionRef", () => AccessTools.FieldRefAccess<TimeWindow, FastForwardSession>("_fastForward"));
 
+        // The game's Fast Forward session while it runs, else null.
+        internal static FastForwardSession RunningSession()
+        {
+            TimeWindow window = BuilderWindowBase<TimeWindow>.Shared;
+            FastForwardSession session = window == null || SessionRef == null ? null : SessionRef(window);
+            return session != null && session.IsFastForwarding ? session : null;
+        }
+
         public static void AtWaypoint(Car locomotive)
         {
             if (!ModLocator.Settings.StopFastForwardAtWaypoints)
@@ -21,9 +29,8 @@ namespace RunningOrders
             }
             try
             {
-                TimeWindow window = BuilderWindowBase<TimeWindow>.Shared;
-                FastForwardSession session = window == null || SessionRef == null ? null : SessionRef(window);
-                if (session != null && session.IsFastForwarding)
+                FastForwardSession session = RunningSession();
+                if (session != null)
                 {
                     session.Stop();
                     ModLocator.Loader.Log($"Fast Forward stopped: {locomotive?.Ident} finished a waypoint");

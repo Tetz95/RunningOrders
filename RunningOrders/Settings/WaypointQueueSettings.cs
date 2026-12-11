@@ -78,6 +78,10 @@ namespace RunningOrders.Settings
         // Stop the game's Fast Forward each time a train finishes a queued waypoint (Tetz fork)
         public bool StopFastForwardAtWaypoints = true;
 
+        // Fast Forward runs through timed waits and isn't stopped as a deadlock by waits that end by themselves
+        // (PatchFastForwardEligibility, FastForwardDeadlockGuard)
+        public bool FastForwardThroughWaits = true;
+
         // Nearby coupling search distance in car lengths
         // DrawType.Slider, Precision = 0, Min = 1, Max = 100
         // Distance to search for nearby coupling. Measured in car lengths of about 40 ft each

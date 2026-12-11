@@ -104,6 +104,7 @@ namespace RunningOrders
                     DoQueueTickUpdate();
                     HandleDelayedBleedAir();
                     HandleRerouteRequestQueue();
+                    FastForwardDeadlockGuard.Tick(ModStateManager.Shared.LocoWaypointStates);
                 }
             }
             catch (Exception e)

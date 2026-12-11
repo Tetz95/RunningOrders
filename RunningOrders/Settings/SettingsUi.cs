@@ -48,6 +48,8 @@ namespace RunningOrders.Settings
             SettingField.Group("Movement"),
             SettingField.Bool(nameof(WaypointQueueSettings.StopFastForwardAtWaypoints), "Stop Fast Forward at each waypoint", true, true,
                 "The game's Fast Forward stops each time a train finishes a queued waypoint."),
+            SettingField.Bool(nameof(WaypointQueueSettings.FastForwardThroughWaits), "Fast Forward through waits", true, true,
+                "Fast Forward runs through a train's timed wait and stops just before it leaves. It doesn't stop for \"Deadlock Detected\" while a train charges its brakes or works at a waypoint."),
             SettingField.Bool(nameof(WaypointQueueSettings.ShowTimeInTrainSymbolDropdown), "Show departure times in the train symbol list", true, true,
                 "The timetable's departure times beside each train symbol in a waypoint's list."),
             SettingField.Bool(nameof(WaypointQueueSettings.DoNotLimitPassingSpeedDefault), "Don't limit the speed at passing waypoints", true, true,
