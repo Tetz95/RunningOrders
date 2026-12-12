@@ -59,6 +59,23 @@ namespace RunningOrders.Model
             FrontOnMark = FrontOnMark,
         };
 
+        // The side the train lies on, with either end arriving: how a couple-to-nearest waypoint goes out. The side is what
+        // brings the train in from the far side of the cars to couple there (around them, user 2026-12-11); the end isn't
+        // sent, since putting the picked end on the mark first sent the engineer backing out and in again (2026-11-27).
+        // Null without a side.
+        public QueuedPose SideOnly()
+        {
+            if (BodyToward == 0)
+            {
+                return null;
+            }
+            QueuedPose side = Copy();
+            side.ArrivingEnd = 0;
+            side.FrontOnMark = null;
+            side.CoupleToCarEnd = null;
+            return side;
+        }
+
         public bool SameAs(QueuedPose other)
         {
             if (other == null) return IsEmpty;

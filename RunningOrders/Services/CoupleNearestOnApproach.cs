@@ -129,6 +129,41 @@ namespace RunningOrders.Services
         // The planner's status when a car on its route limits how far it can go (AutoEngineerPlanner).
         private const string Approaching = "Approaching ";
 
+        // Held short by the same car under the same order this long before a couple-to-nearest waypoint couples to it (a
+        // status from before the order went out can linger a moment).
+        private const float HeldCouplingSeconds = 5f;
+
+        // Whether the engineer is held short of the mark by this car, as TryCloseUp checks it: the planner says the car
+        // limits it, and the car's coupler is on the route the engineer planned for this order, ahead of the train and
+        // short of the mark, for HeldCouplingSeconds.
+        private bool HeldShortBy(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, Car car, Location coupler)
+        {
+            string status = new global::Model.AI.AutoEngineerPersistence(wp.Locomotive.KeyValueObject).PlannerStatus ?? "";
+            Location from = wp.Locomotive.OpsLocation;
+            bool held = status == Approaching + car.DisplayName
+                && Track.Search.GraphRouteSearchExtension.TryFindDistance(Graph.Shared, from, coupler, out float toCar)
+                && Track.Search.GraphRouteSearchExtension.TryFindDistance(Graph.Shared, from, wp.Location, out float toMark)
+                && toMark > toCar
+                && ApproachRoute.PlannedRouteRunsOver(wp, coupler);
+            if (!held)
+            {
+                _holdSeen.Remove(wp.Id);
+                return false;
+            }
+            string holdKey = car.id + "|" + (ordersHelper.Orders.Waypoint?.LocationString ?? "");
+            if (!_holdSeen.TryGetValue(wp.Id, out var seen) || seen.key != holdKey)
+            {
+                _holdSeen[wp.Id] = (holdKey, Time.time);
+                return false;
+            }
+            if (Time.time - seen.since < HeldCouplingSeconds)
+            {
+                return false;
+            }
+            _holdSeen.Remove(wp.Id);
+            return true;
+        }
+
         internal bool TryCouple(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
         {
             if (wp.CurrentlyCouplingNearby || wp.WaitingWasSkipped)
@@ -160,11 +195,15 @@ namespace RunningOrders.Services
                 }
                 // Held short of the mark by cars near it: the engineer keeps its distance from other cars ("Lookin' at
                 // another train") and never arrives, so the search on arrival would never run. Searched from the train as on
-                // arrival; only a car whose coupler is near the mark counts.
+                // arrival; only a car whose coupler is near the mark counts, and only while the engineer says that car
+                // holds it (HeldShortBy). A train merely standing by the car isn't held: one just sent off (it had set the
+                // car out there) hadn't moved yet and coupled to the car's near end at once, though its route led around
+                // the car to the mark on the far side (user, 2026-12-11: BEW 1000 and SAL 108624 on Sl8e).
                 if (WaypointResolver.IsTrainStopped(carService, wp)
                     && couplingService.TryFindNearbyCar(wp, null, out Car near, out Car.LogicalEnd nearEnd, out Location nearAt, out _)
                     && Track.Search.GraphRouteSearchExtension.TryFindDistance(Graph.Shared, wp.Location, nearAt, out float alongTrack)
-                    && alongTrack <= HeldShortMeters)
+                    && alongTrack <= HeldShortMeters
+                    && HeldShortBy(wp, ordersHelper, near, nearAt))
                 {
                     ModLocator.Loader.Log($"{wp.Locomotive.Ident} stopped short of the waypoint with {near.Ident} near the mark; coupling to it");
                     couplingService.SendNearbyCoupling(wp, ordersHelper, near, nearEnd, nearAt);
