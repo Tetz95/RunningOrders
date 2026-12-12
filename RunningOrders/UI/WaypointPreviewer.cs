@@ -60,11 +60,16 @@ namespace RunningOrders.UI
                 // The fork keeps the pose as a QueuedPose (the picker's own pose index and front end aren't stored): the
                 // footprint shows the locomotive's front or back on the mark and the side the train lies on, as Describe
                 // names them. An either-side pose is shown short of the mark, an either-end one front first.
+                // A route's waypoint has no locomotive: it's shown for the selected locomotive (the one Send to loco
+                // gives it to), or with none selected from the mark's end A, which only decides an either-side pose.
                 QueuedPose pose = waypoint.Pose;
-                if (waypoint.Locomotive != null && pose != null && pose.IsPosed)
+                if (pose != null && pose.IsPosed)
                 {
-                    bool frontOnMark = pose.IsFrontOnMark(waypoint.Locomotive as BaseLocomotive) ?? true;
-                    _nearSide = WaypointPoseCycle.NearSideOf(Graph.Shared.Current, waypoint.Location, waypoint.Locomotive, out _);
+                    BaseLocomotive locomotive = string.IsNullOrEmpty(waypoint.LocomotiveId) ? TrainController.Shared.SelectedLocomotive : waypoint.Locomotive;
+                    bool frontOnMark = pose.IsFrontOnMark(locomotive) ?? true;
+                    _nearSide = locomotive != null
+                        ? WaypointPoseCycle.NearSideOf(Graph.Shared.Current, waypoint.Location, locomotive, out _)
+                        : TrackSegment.End.A;
 
                     bool bodyOnNearSide = true;
                     if (pose.BodyToward != 0)
