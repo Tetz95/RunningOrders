@@ -109,14 +109,21 @@ namespace RunningOrders.Services
         // A couple-to-nearest waypoint whose mark is on a car, or within MarkLeewayMeters of one: that car's cut is the
         // one meant. The player marked a coupler, and the cars have since been shoved (coupling another car to their far
         // end pushes them along) or set out a little off the mark. Sent to the mark, the train would stop short of the
-        // cars ("Lookin' at another train") and never arrive. Gives the free coupler of that cut nearest the mark.
+        // cars ("Lookin' at another train") and never arrive. Gives the free coupler of that cut nearest the mark (car, end,
+        // location), and the one the train reaches first (first*): nearest along the track from the locomotive (the far one
+        // is behind the cars). They differ when the player marked the cut's far end: the train has to run around the cars
+        // first (user, 2026-12-14: BEW 1000 at NYC 257887 on Stky06642; the train coupled to the near end, 38 m from the mark).
         private const float MarkLeewayMeters = 0.5f;
 
-        public bool TryFindCarAtMark(ManagedWaypoint wp, out Car car, out LogicalEnd end, out Location location)
+        public bool TryFindCarAtMark(ManagedWaypoint wp, out Car car, out LogicalEnd end, out Location location,
+            out Car firstCar, out LogicalEnd firstEnd, out Location firstLocation)
         {
             car = null;
             end = default;
             location = default;
+            firstCar = null;
+            firstEnd = default;
+            firstLocation = default;
             Location mark = wp.Location;
             List<Car> consist = carService.EnumerateCoupled(wp.Locomotive);
             Car found = null;
@@ -142,10 +149,11 @@ namespace RunningOrders.Services
                 return false;
             }
             // The cut's free coupler the train reaches first: nearest along the track from the locomotive (the far one is
-            // behind the cars); the one nearest the mark when no route is found.
+            // behind the cars); the one nearest the mark when no route is found. The coupler meant: the one nearest the mark.
             UnityEngine.Vector3 markPosition = Graph.Shared.GetPosition(mark);
             Location from = wp.Locomotive.OpsLocation;
             float best = float.MaxValue;
+            float nearestMark = float.MaxValue;
             bool byRoute = false;
             foreach (Car c in carService.EnumerateCoupled(found))
             {
@@ -156,26 +164,34 @@ namespace RunningOrders.Services
                         continue;
                     }
                     Location coupler = c.LocationFor(e);
+                    float toMark = UnityEngine.Vector3.Distance(Graph.Shared.GetPosition(coupler), markPosition);
+                    if (toMark < nearestMark)
+                    {
+                        nearestMark = toMark;
+                        car = c;
+                        end = e;
+                    }
                     bool routed = GraphRouteSearchExtension.TryFindDistance(Graph.Shared, from, coupler, out float d);
                     if (!routed)
                     {
-                        d = UnityEngine.Vector3.Distance(Graph.Shared.GetPosition(coupler), markPosition);
+                        d = toMark;
                     }
                     if ((routed && !byRoute) || (routed == byRoute && d < best))
                     {
                         best = d;
                         byRoute = routed;
-                        car = c;
-                        end = e;
+                        firstCar = c;
+                        firstEnd = e;
                     }
                 }
             }
-            if (car == null)
+            if (car == null || firstCar == null)
             {
                 return false;
             }
             location = GetCouplerLocation(car, end);
-            return location.IsValid;
+            firstLocation = car == firstCar && end == firstEnd ? location : GetCouplerLocation(firstCar, firstEnd);
+            return location.IsValid && firstLocation.IsValid;
         }
 
         private bool TryFindNearbyCarInRadius(ManagedWaypoint wp, out Car car, out LogicalEnd end, out Location location, out string failure)

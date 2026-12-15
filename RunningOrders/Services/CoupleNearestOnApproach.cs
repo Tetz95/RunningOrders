@@ -136,7 +136,8 @@ namespace RunningOrders.Services
         // Whether the engineer is held short of the mark by this car, as TryCloseUp checks it: the planner says the car
         // limits it, and the car's coupler is on the route the engineer planned for this order, ahead of the train and
         // short of the mark, for HeldCouplingSeconds.
-        private bool HeldShortBy(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, Car car, Location coupler)
+        private bool HeldShortBy(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, Car car, Location coupler,
+            float seconds = HeldCouplingSeconds)
         {
             string status = new global::Model.AI.AutoEngineerPersistence(wp.Locomotive.KeyValueObject).PlannerStatus ?? "";
             Location from = wp.Locomotive.OpsLocation;
@@ -156,11 +157,66 @@ namespace RunningOrders.Services
                 _holdSeen[wp.Id] = (holdKey, Time.time);
                 return false;
             }
-            if (Time.time - seen.since < HeldCouplingSeconds)
+            if (Time.time - seen.since < seconds)
             {
                 return false;
             }
             _holdSeen.Remove(wp.Id);
+            return true;
+        }
+
+        // Waypoints whose mark is on the far end of a cut, while the train runs around the cars to it.
+        private readonly HashSet<string> _runningAround = [];
+
+        // The mark is on a cut (TryFindCarAtMark). Couples to the coupler nearest the mark when the train reaches it first.
+        // When the mark is on the cut's far end, the waypoint (posed: the side the player picked) takes the train around the
+        // cars, and the coupling goes out once the train runs in to that end with no turn back left, the route over the
+        // coupler. Held short at the near end instead (the train can't get round), it couples there, as before.
+        // onCut: the mark is on a cut (true also while the train runs around it: nothing else is tried meanwhile).
+        private bool TryCoupleAtMark(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, out bool onCut)
+        {
+            onCut = couplingService.TryFindCarAtMark(wp, out Car marked, out Car.LogicalEnd markedEnd, out Location markedAt,
+                out Car first, out Car.LogicalEnd firstEnd, out Location firstAt);
+            if (!onCut)
+            {
+                _runningAround.Remove(wp.Id);
+                return false;
+            }
+            string ident = wp.Locomotive.Ident.ToString();
+            bool farEnd = marked != first || markedEnd != firstEnd;
+            if (farEnd || _runningAround.Contains(wp.Id))
+            {
+                bool runningIn = !ApproachRoute.TurnsBackAhead(wp) && ApproachRoute.PlannedRouteRunsOver(wp, markedAt);
+                if (!farEnd && runningIn)
+                {
+                    ModLocator.Loader.Log($"{ident} has run around {marked.Ident}'s cut; coupling to the end at the mark");
+                }
+                else if (!farEnd && HeldShortBy(wp, ordersHelper, marked, markedAt, HeldSeconds))
+                {
+                    ModLocator.Loader.Log($"{ident} is held short by {marked.Ident}, the end at the mark; coupling to it");
+                }
+                else if (farEnd && HeldShortBy(wp, ordersHelper, first, firstAt, HeldSeconds))
+                {
+                    ModLocator.Loader.Log($"{ident} is held short by {first.Ident} on the near side of the cut and can't get round to the mark; coupling to it");
+                    marked = first;
+                    markedEnd = firstEnd;
+                    markedAt = firstAt;
+                }
+                else
+                {
+                    if (_runningAround.Add(wp.Id))
+                    {
+                        ModLocator.Loader.Log($"{ident}: the waypoint's mark is on the far end of {marked.Ident}'s cut; running around the cars to couple there");
+                    }
+                    return false;
+                }
+            }
+            else
+            {
+                ModLocator.Loader.Log($"{ident}: the waypoint's mark is on {marked.Ident}'s cut (or within 0.5 m of it); coupling to {marked.Ident}");
+            }
+            _runningAround.Remove(wp.Id);
+            couplingService.SendNearbyCoupling(wp, ordersHelper, marked, markedEnd, markedAt);
             return true;
         }
 
@@ -185,13 +241,16 @@ namespace RunningOrders.Services
             _tried[wp.Id] = Time.time;
             try
             {
-                // The mark is on a car (or just off its coupler): couple to it now, stopping waypoint or not.
-                if (couplingService.TryFindCarAtMark(wp, out Car marked, out Car.LogicalEnd markedEnd, out Location markedAt))
+                // The mark is on a car (or just off its coupler): couple to it, stopping waypoint or not; on the cut's far end
+                // once the train has run around the cars (TryCoupleAtMark).
+                if (TryCoupleAtMark(wp, ordersHelper, out bool onCut))
                 {
-                    ModLocator.Loader.Log($"{wp.Locomotive.Ident}: the waypoint's mark is on {marked.Ident}'s cut (or within 0.5 m of it); coupling to {marked.Ident}");
-                    couplingService.SendNearbyCoupling(wp, ordersHelper, marked, markedEnd, markedAt);
                     _tried.Remove(wp.Id);
                     return true;
+                }
+                if (onCut)
+                {
+                    return false;
                 }
                 // Held short of the mark by cars near it: the engineer keeps its distance from other cars ("Lookin' at
                 // another train") and never arrives, so the search on arrival would never run. Searched from the train as on
