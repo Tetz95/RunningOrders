@@ -261,6 +261,11 @@ namespace RunningOrders.UI
         private void HandleInsertNewWaypoint(Location location, string coupleToCarId)
         {
             ManagedWaypoint insertedWaypoint = new ManagedWaypoint((BaseLocomotive)_locomotive, location, coupleToCarId) { Pose = _pickedPose };
+            // A locomotive's queue looks for a loader itself (WaypointQueueController.InsertWaypoint).
+            if (_forRoute)
+            {
+                _refuelService.CheckNearbyFuelLoaders(insertedWaypoint);
+            }
             _onWaypointInsert(insertedWaypoint, _waypoint.Id);
         }
 
