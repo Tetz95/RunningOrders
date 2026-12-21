@@ -3,6 +3,7 @@ using HarmonyLib;
 using Model;
 using Model.AI;
 using System;
+using System.Linq;
 using System.Reflection;
 using Track;
 using UI.EngineControls;
@@ -76,11 +77,20 @@ namespace RunningOrders.Services
         }
 
         // Sends the locomotive to couple to one end of a car, as the game's own coupling order (the train placed against
-        // that coupler, and a coupling by the wrong ends caught on arrival).
-        public void SendToCouple(AutoEngineerOrdersHelper ordersHelper, Location couplerLocation, Car car, Car.LogicalEnd end)
+        // that coupler, and a coupling by the wrong ends caught on arrival). The game lays the train out behind the coupler
+        // along the switches as they stand now; the legs are worked out here instead (BodyLegs: the ones picked for the
+        // waypoint, the shortest, no car in the way), and only left to the game when that can't be done.
+        public void SendToCouple(AutoEngineerOrdersHelper ordersHelper, Location couplerLocation, Car car, Car.LogicalEnd end, QueuedPose picked = null)
         {
             var locomotive = (BaseLocomotive)Traverse.Create(ordersHelper).Field<Car>("_locomotive").Value;
-            OrderWaypoint? waypoint = global::Model.AI.Waypoints.PosedWaypoint.CoupleOrder(locomotive, Graph.Shared.Current, car, car.LogicalToEnd(end), WaypointEnd.Nearest);
+            Car.End carEnd = car.LogicalToEnd(end);
+            Location mark = global::Model.AI.Waypoints.PosedWaypoint.CouplerMark(Graph.Shared.Current, car, carEnd);
+            Track.Search.BodyToward side = Track.Search.WaypointPose.ToBodyToward(global::Model.AI.Waypoints.PosedWaypoint.CouplerBodySide(mark));
+            float length = AutoEngineerPlanner.CalculateTotalLength(locomotive.EnumerateCoupled().ToList());
+            if (!BodyLegs.TryOrder(locomotive, mark, WaypointEnd.Nearest, side, length, OrderWaypoint.DecodeTurns(picked?.Turns), car.id, carEnd, out OrderWaypoint waypoint))
+            {
+                waypoint = global::Model.AI.Waypoints.PosedWaypoint.CoupleOrder(locomotive, Graph.Shared.Current, car, carEnd, WaypointEnd.Nearest);
+            }
             ordersHelper.SetOrdersValue(null, null, null, null, waypoint);
         }
 

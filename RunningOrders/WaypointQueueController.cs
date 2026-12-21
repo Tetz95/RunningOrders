@@ -876,7 +876,7 @@ namespace RunningOrders
             {
                 Car.LogicalEnd end = _carService.ClosestLogicalEndTo(coupleToCar, waypoint.Location);
                 ModLocator.Loader.Log($"Sending next waypoint for {state.Locomotive?.Ident} to couple to {coupleToCar.Ident} (end {end})");
-                _autoEngineerService.SendToCouple(ordersHelper, waypoint.Location, coupleToCar, end);
+                _autoEngineerService.SendToCouple(ordersHelper, waypoint.Location, coupleToCar, end, waypoint.Pose);
                 // The order marks the coupler where the car stands now; keep the waypoint on it, or the "first waypoint
                 // adjusted" check (ModStateManager) would see a different mark and send it again on every update.
                 string sent = ordersHelper.Orders.Waypoint?.LocationString;

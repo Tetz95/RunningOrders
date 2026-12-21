@@ -258,7 +258,7 @@ namespace RunningOrders.Services
             // Up against the car already: ease off it first, or the engineer only pushes against it.
             if (!PullAway.TryStart(wp, ordersHelper, car, end, location))
             {
-                autoEngineerService.SendToCouple(ordersHelper, location, car, end);
+                autoEngineerService.SendToCouple(ordersHelper, location, car, end, wp.Pose);
             }
             WaypointQueueController.Shared.UpdateWaypoint(wp);
         }
@@ -324,7 +324,7 @@ namespace RunningOrders.Services
                 }
                 else
                 {
-                    autoEngineerService.SendToCouple(ordersHelper, bestLocation, targetCar, coupleEnd);
+                    autoEngineerService.SendToCouple(ordersHelper, bestLocation, targetCar, coupleEnd, waypoint.Pose);
                 }
                 return true;
             }

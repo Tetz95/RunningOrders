@@ -115,7 +115,7 @@ namespace RunningOrders.Services
             Location coupleMark = Graph.Shared.ResolveLocationString(coupleMarkText);
             ModLocator.Loader.Log($"{wp.Locomotive.Ident} eased off {car.Ident}; sending it to couple");
             wp.StatusLabel = $"Moving to couple {car.Ident}";
-            autoEngineerService.SendToCouple(ordersHelper, coupleMark, car, end);
+            autoEngineerService.SendToCouple(ordersHelper, coupleMark, car, end, wp.Pose);
             // The order marks the coupler where the car stands; keep the waypoint on it, or the "first waypoint adjusted"
             // check (ModStateManager) would see another mark and send the waypoint again.
             string sent = ordersHelper.Orders.Waypoint?.LocationString;

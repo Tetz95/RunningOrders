@@ -220,6 +220,103 @@ namespace RunningOrders.Services
             return true;
         }
 
+        // How far before the mark the search for the car holding the train starts (the train may have stopped just short of
+        // the mark), and how closely it looks.
+        private const float PastSearchBackMeters = 10f;
+        private const float PastSearchStepMeters = 3f;
+
+        private readonly Dictionary<string, (string carId, float since)> _noRoomSeen = [];
+
+        // Picked to lie past the mark, the train runs on until all of it is past the mark, its own length beyond it. With
+        // cars standing closer than that it stopped behind them and waited for good (3.3.8 to 3.3.10, found 2026-12-20;
+        // before, the waypoint went out without its side and the train coupled). Held like that for HeldSeconds, it
+        // couples to them. Only to the car the engineer says holds it, standing right ahead of the train on the side
+        // picked, in a cut without a locomotive, and not when there is a car to couple on the mark's other side. Not
+        // while the route still turns back ahead: cars before a turn-back are shoved clear (ShoveClear).
+        private bool TryCoupleNoRoomPast(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
+        {
+            if (!TryFindCarPast(wp, out Car car, out Car.LogicalEnd end, out Location at))
+            {
+                _noRoomSeen.Remove(wp.Id);
+                return false;
+            }
+            if (!_noRoomSeen.TryGetValue(wp.Id, out var seen) || seen.carId != car.id)
+            {
+                _noRoomSeen[wp.Id] = (car.id, Time.time);
+                return false;
+            }
+            if (Time.time - seen.since < HeldSeconds)
+            {
+                return false;
+            }
+            _noRoomSeen.Remove(wp.Id);
+            ModLocator.Loader.Log($"{wp.Locomotive.Ident} has no room to pull past the waypoint: held by {car.Ident}; coupling to it");
+            couplingService.SendNearbyCoupling(wp, ordersHelper, car, end, at);
+            return true;
+        }
+
+        private bool TryFindCarPast(ManagedWaypoint wp, out Car car, out Car.LogicalEnd end, out Location at)
+        {
+            car = null;
+            end = default;
+            at = default;
+            int side = wp.Pose?.BodyToward ?? 0;
+            if (side == 0 || !WaypointResolver.IsTrainStopped(carService, wp) || ApproachRoute.TurnsBackAhead(wp))
+            {
+                return false;
+            }
+            string status = new global::Model.AI.AutoEngineerPersistence(wp.Locomotive.KeyValueObject).PlannerStatus ?? "";
+            if (!status.StartsWith(Approaching))
+            {
+                return false;
+            }
+            Graph graph = Graph.Shared;
+            List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
+            Location past = Track.Search.WaypointPose.IntoBody(wp.Location, (Track.Search.BodyToward)side);
+            Location from = graph.LocationByMoving(past.Flipped(), PastSearchBackMeters, checkSwitchAgainstMovement: false, stopAtEndOfTrack: true).Flipped();
+            // From the mark over the train itself to the first car beyond it.
+            float reach = PastSearchBackMeters + global::Model.AI.AutoEngineerPlanner.CalculateTotalLength(train) + HeldShortMeters;
+            bool overTrain = false;
+            for (float d = 0f; d <= reach && car == null; d += PastSearchStepMeters)
+            {
+                Car found = TrainController.Shared.CheckForCarAtPoint(graph.GetPosition(graph.LocationByMoving(from, d, checkSwitchAgainstMovement: false, stopAtEndOfTrack: true)));
+                if (found == null)
+                {
+                    continue;
+                }
+                if (train.Contains(found))
+                {
+                    overTrain = true;
+                }
+                else if (overTrain)
+                {
+                    car = found;
+                }
+                else
+                {
+                    return false; // a car between the mark and the train
+                }
+            }
+            if (car == null || status != Approaching + car.DisplayName)
+            {
+                return false;
+            }
+            foreach (Car c in carService.EnumerateCoupled(car))
+            {
+                if (c is BaseLocomotive)
+                {
+                    return false;
+                }
+            }
+            end = carService.ClosestLogicalEndTo(car, wp.Location);
+            if (car[end].IsCoupled)
+            {
+                return false;
+            }
+            at = global::Model.AI.Waypoints.PosedWaypoint.CouplerMark(graph.Current, car, car.LogicalToEnd(end));
+            return !couplingService.TryFindNearbyCar(wp, past.Flipped(), out Car other, out _, out _, out _) || other == car;
+        }
+
         internal bool TryCouple(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
         {
             if (wp.CurrentlyCouplingNearby || wp.WaitingWasSkipped)
@@ -266,6 +363,11 @@ namespace RunningOrders.Services
                 {
                     ModLocator.Loader.Log($"{wp.Locomotive.Ident} stopped short of the waypoint with {near.Ident} near the mark; coupling to it");
                     couplingService.SendNearbyCoupling(wp, ordersHelper, near, nearEnd, nearAt);
+                    _tried.Remove(wp.Id);
+                    return true;
+                }
+                if (TryCoupleNoRoomPast(wp, ordersHelper))
+                {
                     _tried.Remove(wp.Id);
                     return true;
                 }
