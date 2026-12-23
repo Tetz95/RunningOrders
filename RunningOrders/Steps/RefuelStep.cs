@@ -110,6 +110,15 @@ namespace RunningOrders.Steps
                 return false;
             }
 
+            // Switched off from outside while the order still wants fuel: another mod clearing the AE's waypoint (Crew
+            // Overhaul does on arrival) runs the cleanup for a removed order, but this order goes on. Back on; the wait
+            // for the level to rise carries on, so a loader that won't load still ends in a retry.
+            if (!refuelService.CarLoaderSequencerWantsLoading(wp))
+            {
+                ModLocator.Loader.Log($"Refuel: the {wp.RefuelLoadId} loader was switched off while {currentRefuelLoco.Ident} stood at it; switching it back on");
+                refuelService.SetCarLoaderSequencerWantsLoading(wp, true);
+            }
+
             HandleIncrementingRefuelWaitingTime(currentRefuelLoco, tickSeconds);
             if (_timeSpentWaitingForRefuel[currentRefuelLoco.id] < RefuelTimeoutSeconds)
             {

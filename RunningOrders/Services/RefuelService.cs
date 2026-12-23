@@ -548,6 +548,18 @@ namespace RunningOrders.Services
             }
         }
 
+        // Whether the loader is still asked to load. True when it can't be found: then there's nothing to switch back on.
+        public bool CarLoaderSequencerWantsLoading(ManagedWaypoint waypoint)
+        {
+            CarLoadTargetLoader loaderTarget = FindCarLoadTargetLoader(waypoint);
+            if (loaderTarget == null)
+            {
+                return true;
+            }
+            CarLoaderSequencer sequencer = _carLoaderSequencers.Find(x => x != null && x.keyValueObject.RegisteredId == loaderTarget.keyValueObject.RegisteredId);
+            return sequencer == null || sequencer.keyValueObject[sequencer.readWantsLoadingKey].BoolValue;
+        }
+
         private CarLoadTargetLoader FindCarLoadTargetLoader(ManagedWaypoint waypoint)
         {
             CarLoadTargetLoader loader = null;
