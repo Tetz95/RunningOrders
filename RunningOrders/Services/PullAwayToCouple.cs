@@ -28,7 +28,13 @@ namespace RunningOrders.Services
         private const float TimeoutSeconds = 40f;
         private const float StoppedSeconds = 2f;
 
+        // Stopped against the car this long under a coupling order, without having coupled: it isn't going to.
+        private const float StuckSeconds = 5f;
+
         private readonly Dictionary<string, float> _since = [];
+
+        // Waypoint id -> since when the train has stood against the car it is to couple to.
+        private readonly Dictionary<string, float> _stuckSince = [];
 
         // Instead of sending the order: true when the train is up against the car and was sent to pull away first. Once it
         // has, Tick sends the coupling order to coupleMark (a coupling the run found: nearest car, car by name), or with no
@@ -76,9 +82,13 @@ namespace RunningOrders.Services
         internal bool Tick(LocoWaypointState entry, AutoEngineerOrdersHelper ordersHelper)
         {
             ManagedWaypoint wp = entry.UnresolvedWaypoint;
-            if (wp == null || string.IsNullOrEmpty(wp.Progress.PullAwayMark) || wp.Errors.Any())
+            if (wp == null || wp.Errors.Any())
             {
                 return false;
+            }
+            if (string.IsNullOrEmpty(wp.Progress.PullAwayMark))
+            {
+                return TryFreeStuck(wp, ordersHelper);
             }
             WaypointProgress p = wp.Progress;
             if (!TrainController.Shared.TryGetCarForId(p.PullAwayCarId, out Car car))
@@ -125,6 +135,60 @@ namespace RunningOrders.Services
             }
             WaypointQueueController.Shared.UpdateWaypoint(wp);
             return true;
+        }
+
+        // The train ran up to the car and touched it too slowly to couple (user, 2026-12-24: BEW 1000 at SAL 22362): the
+        // engineer counts it as there and does nothing more, so the waypoint never finished. It eases off and couples
+        // again, once per car as from the start.
+        private bool TryFreeStuck(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
+        {
+            global::Model.AI.Orders orders = ordersHelper.Orders;
+            string carId = orders.Waypoint?.CoupleToCarId;
+            if (string.IsNullOrEmpty(carId) || carId != wp.CoupleToCarId || orders.MaxSpeedMph == 0
+                || wp.Progress.PulledAwayFromCarIds.Contains(carId)
+                || !wp.Locomotive.IsStopped(StoppedSeconds)
+                || !TrainController.Shared.TryGetCarForId(carId, out Car car))
+            {
+                _stuckSince.Remove(wp.Id);
+                return false;
+            }
+            LogicalEnd end = orders.Waypoint?.CoupleToCarEnd is End carEnd
+                ? car.EndToLogical(carEnd)
+                : carService.ClosestLogicalEndTo(car, wp.Locomotive.OpsLocation);
+            if (car[end].IsCoupled || !IsUpAgainst(wp, car, end))
+            {
+                _stuckSince.Remove(wp.Id);
+                return false;
+            }
+            if (!_stuckSince.TryGetValue(wp.Id, out float since))
+            {
+                _stuckSince[wp.Id] = Time.time;
+                return false;
+            }
+            if (Time.time - since < StuckSeconds)
+            {
+                return false;
+            }
+            _stuckSince.Remove(wp.Id);
+            ModLocator.Loader.Log($"{wp.Locomotive.Ident} stopped against {car.Ident} without coupling");
+            if (!TryStart(wp, ordersHelper, car, end, wp.Location))
+            {
+                return false;
+            }
+            WaypointQueueController.Shared.UpdateWaypoint(wp);
+            return true;
+        }
+
+        private bool IsUpAgainst(ManagedWaypoint wp, Car car, LogicalEnd end)
+        {
+            List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
+            if (train.Count == 0 || train.Contains(car))
+            {
+                return false;
+            }
+            Vector3 coupler = Graph.Shared.GetPosition(car.LocationFor(end));
+            return TryTrainEnds(train, coupler, out Location near, out _)
+                && Vector3.Distance(Graph.Shared.GetPosition(near), coupler) <= TouchingMeters;
         }
 
         // The order sent again (a reload, a resume) while pulling away: the pull-away's own order.
