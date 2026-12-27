@@ -196,5 +196,15 @@ namespace RunningOrders.Services
             int index = list.FindIndex(c => id(c) == id(last));
             return list.GetRange(0, index + 1);
         }
+
+        // The side of the joint that's left standing, with its hand brakes set and its air let go: the cars cut, or the rest
+        // when the cars cut are to be the active ones. Never the side the waypoint's locomotive is on: counted from its own
+        // end the cut can include it, and its brakes were set while the cars left behind stood without any.
+        internal static List<T> InactiveSide<T>(bool cutIsActive, List<T> cut, List<T> rest, T locomotive)
+        {
+            List<T> inactive = cutIsActive ? rest : cut;
+            List<T> active = cutIsActive ? cut : rest;
+            return inactive.Contains(locomotive) && !active.Contains(locomotive) ? active : inactive;
+        }
     }
 }

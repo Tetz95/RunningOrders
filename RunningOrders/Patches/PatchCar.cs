@@ -20,8 +20,7 @@ namespace RunningOrders.Patches
                 return false;
             }
 
-            __result = __instance.set.EnumerateCoupledTo(__instance, fromEnd);
-            return false;
+            return true;
         }
     }
 }

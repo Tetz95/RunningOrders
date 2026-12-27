@@ -71,6 +71,8 @@ namespace RunningOrders.Services
             ModLocator.Loader.Log($"Beginning order to refuel {waypoint.Locomotive.Ident} for waypoint");
 
             BaseLocomotive locoForRefuel = null;
+            // A locomotive waiting its turn that has left the game meanwhile (sold) is passed over.
+            waypoint.RefuelLocoIdsQueue.RemoveAll(id => carService.GetLocoById(id) == null);
             // Only populate the refuel loco id queue if it is currently empty
             if (waypoint.RefuelLocoIdsQueue.Count > 0)
             {
@@ -83,6 +85,10 @@ namespace RunningOrders.Services
                     ? GetCoupledLocosForRefuel(waypoint.Locomotive, waypoint.RefuelLoadId, waypoint.Location)
                     : [waypoint.Locomotive];
 
+                if (locosForRefuelList.Count == 0)
+                {
+                    throw new RefuelException($"No locomotive in {waypoint.Locomotive.Ident}'s train takes {GetLabelForLoadId(waypoint.RefuelLoadId)}. Turn off refueling for this waypoint or choose another loader, then resume.", waypoint);
+                }
                 waypoint.RefuelLocoIdsQueue = locosForRefuelList.Select(l => l.id).ToList();
                 locoForRefuel = locosForRefuelList.First();
             }

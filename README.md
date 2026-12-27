@@ -53,6 +53,9 @@ at load.
 - **Saved routes** (the Routes window): save a queue as a route, sort routes into sections and order them, and send a
   route, one waypoint of it, or a waypoint and the rest to the selected locomotive. A locomotive can loop a route: when
   its queue runs empty, the route is added again.
+- **Stop pauses the queue** (3.3.14). The Stop button in the locomotive's window stops the train where it is and pauses
+  its queue: nothing is sent, however long the train stands or if the game is saved and loaded, until you press Resume in
+  the Waypoints window (or replace the queue). Waypoints added meanwhile wait with the rest.
 - **Errors pause the queue.** If an order can't be carried out (a car to couple to is gone, say), the waypoint shows the
   error and the train waits until you resume or change it.
 

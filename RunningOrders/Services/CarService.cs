@@ -3,6 +3,7 @@ using Game.State;
 using HarmonyLib;
 using Model;
 using Model.AI;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -98,10 +99,24 @@ namespace RunningOrders.Services
 
         public void UpdateCarsForAE(BaseLocomotive locomotive)
         {
-            MethodInfo updateCarsMI = AccessTools.Method(typeof(AutoEngineerPlanner), "UpdateCars");
-            object[] parameters = [null];
-            updateCarsMI.Invoke(locomotive.AutoEngineerPlanner, parameters);
+            // The planner counts its cars again by itself every so often; this only makes it at once. So it's no reason to
+            // stop halfway through a cut: no planner (a client), or a game update that changed the method.
+            AutoEngineerPlanner planner = locomotive == null ? null : locomotive.AutoEngineerPlanner;
+            if (UpdateCarsMethod == null || planner == null)
+            {
+                return;
+            }
+            try
+            {
+                UpdateCarsMethod.Invoke(planner, [null]);
+            }
+            catch (Exception e)
+            {
+                ModLocator.Loader.LogError($"{locomotive.Ident}: telling the auto engineer about its cars failed: {e}");
+            }
         }
+
+        private static readonly MethodInfo UpdateCarsMethod = AccessTools.Method(typeof(AutoEngineerPlanner), "UpdateCars");
 
         public List<Car> EnumerateCoupled(Car car, LogicalEnd fromEnd)
         {

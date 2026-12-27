@@ -162,6 +162,10 @@ namespace RunningOrders.Settings
                 {
                     ModLocator.Loader.LogError(e, "Failed to load settings file");
                 }
+                if (settings == null)
+                {
+                    KeepUnreadable(settingsPath);
+                }
             }
 
             if (settings == null)
@@ -173,6 +177,20 @@ namespace RunningOrders.Settings
             settings.InitializeInputs();
 
             return settings;
+        }
+
+        // The defaults are saved over a file that can't be read, so what was in it is kept beside it.
+        private static void KeepUnreadable(string path)
+        {
+            try
+            {
+                File.Copy(path, path + ".bad", true);
+                ModLocator.Loader.Log($"{path} couldn't be read, so the defaults are used; it's kept as {Path.GetFileName(path)}.bad");
+            }
+            catch (Exception e)
+            {
+                ModLocator.Loader.LogError(e, $"Keeping a copy of {path} failed");
+            }
         }
 
         public void InitializeInputs()
@@ -192,6 +210,7 @@ namespace RunningOrders.Settings
             catch (Exception e)
             {
                 ModLocator.Loader.LogError(e, "Failed to load input bindings");
+                KeepUnreadable(ReadPath(BindingsPath, OldBindingsPath));
             }
             Input.Enable();
         }

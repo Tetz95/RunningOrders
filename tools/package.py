@@ -14,4 +14,6 @@ with zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as z:
         z.write(os.path.join(repo, f), TOP + f)
     # 0Harmony.dll's MIT licence (THIRD_PARTY_NOTICES.txt holds it) under the name all our Harmony zips use
     z.write(os.path.join(repo, 'THIRD_PARTY_NOTICES.txt'), TOP + 'Harmony LICENSE.txt')
+    # the shared settings section's licence, under the name our zips use
+    z.write(os.path.join(repo, 'SettingsSection.LICENSE.txt'), TOP + 'Settings section LICENSE.txt')
 print(ver, dest)

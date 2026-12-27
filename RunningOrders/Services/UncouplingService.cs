@@ -420,10 +420,12 @@ namespace RunningOrders
 
             UncoupleCar(carToUncouple, endToUncouple);
 
-            carService.UpdateCarsForAE(waypoint.Locomotive as BaseLocomotive);
-
             List<Car> carsStillCoupled = [.. fullConsistFromEndA.Where(c => !carsToCut.Contains(c))];
-            List<Car> inactiveCut = waypoint.TakeUncoupledCarsAsActiveCut ? carsStillCoupled : carsToCut;
+            List<Car> inactiveCut = CutSelection.InactiveSide(waypoint.TakeUncoupledCarsAsActiveCut, carsToCut, carsStillCoupled, waypoint.Locomotive);
+            if (inactiveCut == carsStillCoupled && !waypoint.TakeUncoupledCarsAsActiveCut)
+            {
+                ModLocator.Loader.Log($"{waypoint.Locomotive.Ident} is among the cars counted for the cut: the other side is the one left standing");
+            }
             HashSet<Car> inInactive = [.. inactiveCut];
             (Car car, LogicalEnd end) joint = inInactive.Contains(carToUncouple) ? (carToUncouple, endToUncouple) : (across, acrossEnd);
             // From the cut outward, whichever side the engine keeps: cutting the far cars at a buffer or keeping the near
@@ -454,6 +456,9 @@ namespace RunningOrders
                     carService.BleedAirOnCut(inactiveCut);
                 }
             }
+
+            // After the hand brakes and air: whatever happens here, the cars left behind are held.
+            carService.UpdateCarsForAE(waypoint.Locomotive as BaseLocomotive);
             return inactiveCut;
         }
 

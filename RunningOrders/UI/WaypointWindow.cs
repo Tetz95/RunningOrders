@@ -316,6 +316,19 @@ namespace RunningOrders.UI
                     headerBuilder.Spacer(8f);
                 });
 
+                if (locoWaypointState.Paused)
+                {
+                    builder.Spacer(8f);
+                    builder.HStack(row =>
+                    {
+                        row.AddLabel("<b>Paused.</b> The train was stopped, and its waypoints wait.");
+                        row.Spacer();
+                        row.AddButton("Resume", () => WaypointQueueController.Shared.ResumeQueue(selectedLocomotive))
+                            .Tooltip("Resume", "Sends the train on to the first waypoint.");
+                        row.Spacer(8f);
+                    });
+                }
+
                 builder.Spacer(20f);
 
                 for (int i = 0; i < waypointList.Count; i++)
@@ -416,7 +429,7 @@ namespace RunningOrders.UI
 
                 if (index == 0 && !isRouteWindow)
                 {
-                    BuildStatusLabelField(waypoint.StatusLabel, builder);
+                    BuildStatusLabelField(ModStateManager.Shared.GetLocoWaypointState(waypointOwnerId).Paused ? "Paused" : waypoint.StatusLabel, builder);
                 }
 
                 if (waypoint.Errors.Any())

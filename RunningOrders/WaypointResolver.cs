@@ -54,21 +54,9 @@ namespace RunningOrders
             {
                 return RunSteps(wp, ordersHelper, tickIntervalSeconds);
             }
-            catch (UncouplingException e)
-            {
-                HandleProcessingError("Uncoupling", e, wp);
-            }
-            catch (CouplingException e)
-            {
-                HandleProcessingError("Coupling", e, wp);
-            }
-            catch (RefuelException e)
-            {
-                HandleProcessingError("Refueling", e, wp);
-            }
             catch (Exception e)
             {
-                HandleProcessingError("Waypoint", e, wp);
+                HandleProcessingError(e, wp);
             }
             return false;
         }
@@ -101,6 +89,18 @@ namespace RunningOrders
             }
         }
 
+        internal void HandleProcessingError(Exception exception, ManagedWaypoint wp)
+        {
+            string orderType = exception switch
+            {
+                UncouplingException => "Uncoupling",
+                CouplingException => "Coupling",
+                RefuelException => "Refueling",
+                _ => "Waypoint",
+            };
+            HandleProcessingError(orderType, exception, wp);
+        }
+
         internal void HandleProcessingError(string orderType, Exception exception, ManagedWaypoint wp)
         {
             ModLocator.Loader.LogError($"Exception while processing waypoint: {exception}");
@@ -123,7 +123,8 @@ namespace RunningOrders
         internal static bool IsTrainStopped(ICarService carService, ManagedWaypoint wp)
         {
             List<Car> coupled = [.. carService.EnumerateCoupled(wp.Locomotive)];
-            return coupled.First().IsStopped(2) && coupled.Last().IsStopped(2);
+            // (Empty for a moment while the game rebuilds the train.)
+            return coupled.Count > 0 && coupled.First().IsStopped(2) && coupled.Last().IsStopped(2);
         }
     }
 }

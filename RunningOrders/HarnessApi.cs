@@ -45,6 +45,27 @@ namespace RunningOrders
             return $"removed; {State(locomotive).Waypoints.Count} waypoint(s) left";
         }
 
+        // The Stop button of the engineer panel, which has to be showing the locomotive (selected, in waypoint mode).
+        public static string Stop(string loco)
+        {
+            if (!TryLoco(loco, out BaseLocomotive locomotive, out string error)) return error;
+            var panel = UnityEngine.Object.FindObjectsByType<global::UI.EngineControls.AutoEngineerWaypointControls>(UnityEngine.FindObjectsSortMode.None)
+                .FirstOrDefault(p => PatchAutoEngineerWaypointControls.LocomotiveOf(p) == locomotive);
+            if (panel == null) return "the engineer panel isn't showing " + loco;
+            panel.DidClickStop();
+            return $"stopped; paused {State(locomotive).Paused}, {State(locomotive).Waypoints.Count} waypoint(s), order {(new global::Model.AI.AutoEngineerPersistence(locomotive.KeyValueObject).Orders.Waypoint.HasValue ? "still there" : "cleared")}";
+        }
+
+        public static string ResumeQueue(string loco)
+        {
+            if (!TryLoco(loco, out BaseLocomotive locomotive, out string error)) return error;
+            WaypointQueueController.Shared.ResumeQueue(locomotive);
+            return $"paused {State(locomotive).Paused}";
+        }
+
+        public static string Paused(string loco) => TryLoco(loco, out BaseLocomotive locomotive, out string error)
+            ? State(locomotive).Paused.ToString() : error;
+
         public static string Resume(string loco)
         {
             if (!TryLoco(loco, out BaseLocomotive locomotive, out string error)) return error;

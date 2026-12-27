@@ -109,9 +109,9 @@ namespace RunningOrders.UI
                 });
 
                 BuildTextBody(builder, $"""
-                    Running Orders encountered an error while processing mod tick updates.
-                    
-                    The mod cannot continue processing waypoints due to the following error:
+                    Running Orders ran into an error and skipped what it was doing. The other trains' queues carry on, and it tries again; this message is shown once.
+
+                    The error:
                     """);
 
                 builder.AddLabelMarkup($"- <indent=20f>{errorMessage}").HorizontalTextAlignment(HorizontalAlignmentOptions.Left);

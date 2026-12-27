@@ -1,4 +1,5 @@
 using Model;
+using System.Collections.Generic;
 using UI.EngineControls;
 using RunningOrders.Model;
 using RunningOrders.Services;
@@ -14,7 +15,7 @@ namespace RunningOrders.Steps
     {
         // A joint opened by the cut lever parts at once; if the car is still in the train after this many ticks, it didn't.
         private const int PartingTicks = 10;
-        private int _waited;
+        private readonly Dictionary<string, int> _waited = [];   // by waypoint: several trains can be closing up at once
 
         public bool Run(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, float tickSeconds)
         {
@@ -33,6 +34,7 @@ namespace RunningOrders.Steps
                 {
                     ModLocator.Loader.Log($"{wp.Locomotive.Ident}: closed up to {car.Ident}{(progress.ClosingUpUncoupled ? " and parted from it again" : "")}");
                 }
+                _waited.Remove(wp.Id);
                 Done(progress);
                 return true;
             }
@@ -40,12 +42,15 @@ namespace RunningOrders.Steps
             {
                 uncouplingService.UncoupleAt(car, (LogicalEnd)progress.ClosingUpEnd);
                 progress.ClosingUpUncoupled = true;
-                _waited = 0;
+                _waited[wp.Id] = 0;
                 WaypointQueueController.Shared.UpdateWaypoint(wp);
                 return false;
             }
-            if (++_waited > PartingTicks)
+            _waited.TryGetValue(wp.Id, out int waited);
+            _waited[wp.Id] = ++waited;
+            if (waited > PartingTicks)
             {
+                _waited.Remove(wp.Id);
                 Done(progress);
                 throw new WaypointProcessingException($"{wp.Locomotive.Ident} closed up to {car.Ident} but couldn't part from it again; uncouple it by hand and resume.", wp);
             }

@@ -12,6 +12,7 @@ using System.Collections.Generic;
 using System.Linq;
 using Track;
 using Track.Search;
+using UI.Common;
 using UI.EngineControls;
 using UI.Waypoints;
 using UnityEngine;
@@ -97,28 +98,75 @@ namespace RunningOrders
 
         private void Tick()
         {
+            // Each part by itself, and the queue again at the next tick: one error used to end the ticks, and with them
+            // every train's queue, until something restarted them.
+            Guarded("queues", DoQueueTickUpdate);
+            Guarded("bleeding cars", HandleDelayedBleedAir);
+            Guarded("reroutes", HandleRerouteRequestQueue);
+            Guarded("fast forward", () => FastForwardDeadlockGuard.Tick(ModStateManager.Shared.LocoWaypointStates));
+        }
+
+        // What has been reported (a tick error comes back twice a second): logged and shown once each per session.
+        private readonly HashSet<string> _tickErrorsSeen = [];
+
+        private void Guarded(string part, Action action)
+        {
             try
             {
                 using (StateManager.TransactionScope())
                 {
-                    DoQueueTickUpdate();
-                    HandleDelayedBleedAir();
-                    HandleRerouteRequestQueue();
-                    FastForwardDeadlockGuard.Tick(ModStateManager.Shared.LocoWaypointStates);
+                    action();
                 }
             }
             catch (Exception e)
             {
-                ModLocator.Loader.LogError(e.ToString());
-                ErrorModalController.Shared.ShowTickErrorModal(e.Message);
-                StopCoroutine(_coroutine);
-                _coroutine = null;
+                ReportTickError(part, e);
             }
+        }
+
+        private void ReportTickError(string part, Exception e)
+        {
+            if (!_tickErrorsSeen.Add($"{part}: {e.GetType().Name} {e.Message}"))
+            {
+                return;
+            }
+            ModLocator.Loader.LogError($"Tick error ({part}): {e}");
+            ErrorModalController.Shared?.ShowTickErrorModal(e.Message);
+        }
+
+        // One locomotive's queue failed: that queue is held with the error on its waypoint, the others go on.
+        private void HoldAfterError(LocoWaypointState entry, Exception e)
+        {
+            try
+            {
+                LocoWaypointState state = ModStateManager.Shared.GetLocoWaypointState(entry.LocomotiveId);
+                ManagedWaypoint wp = state.UnresolvedWaypoint ?? state.Waypoints.FirstOrDefault();
+                if (wp != null)
+                {
+                    if (wp.Errors.Count == 0)
+                    {
+                        _waypointResolver.HandleProcessingError(e, wp);
+                    }
+                    return;
+                }
+            }
+            catch (Exception again)
+            {
+                ReportTickError($"holding the queue of {entry.LocomotiveId}", again);
+            }
+            ReportTickError($"queue of {entry.LocomotiveId}", e);
         }
 
         private void DoQueueTickUpdate()
         {
-            HandleLoopingRoutes();
+            try
+            {
+                HandleLoopingRoutes();
+            }
+            catch (Exception e)
+            {
+                ReportTickError("looping routes", e);
+            }
 
             List<LocoWaypointState> listForRemoval = [];
 
@@ -126,121 +174,149 @@ namespace RunningOrders
 
             foreach (LocoWaypointState entry in statesToProcess)
             {
-                List<ManagedWaypoint> waypointList = entry.Waypoints;
-
-                if (entry.Locomotive == null)
+                try
                 {
-                    ModLocator.Loader.LogError($"Removing orphaned queue for missing locomotive id {entry.LocomotiveId}");
-                    ModStateManager.Shared.RemoveLocoWaypointState(entry.LocomotiveId);
-                    continue;
-                }
+                    List<ManagedWaypoint> waypointList = entry.Waypoints;
 
-                AutoEngineerOrdersHelper ordersHelper = _autoEngineerService.GetOrdersHelper(entry.Locomotive);
-
-                if (!_autoEngineerService.IsInWaypointMode(ordersHelper))
-                {
-                    if (entry.UnresolvedWaypoint != null)
+                    if (entry.Locomotive == null)
                     {
-                        entry.UnresolvedWaypoint = null;
-                        ModStateManager.Shared.SaveLocoWaypointState(entry.LocomotiveId, entry);
-                    }
-                    continue;
-                }
-
-                // Up against the car it couples to: easing off it first (the pull-away runs its own order, then the coupling).
-                if (entry.UnresolvedWaypoint != null && _pullAway.Tick(entry, ordersHelper))
-                {
-                    continue;
-                }
-
-                // Held short of a turn-back by standing cars: shove them clear (a shove under way runs its own orders).
-                if (entry.UnresolvedWaypoint != null && _shoveClear.Tick(entry, ordersHelper))
-                {
-                    continue;
-                }
-
-                if (_carService.ShouldPeriodicReroute(entry.Locomotive) && _autoEngineerService.HasActiveWaypoint(ordersHelper))
-                {
-                    if (_timeSinceLastRerouteByLocoId.TryGetValue(entry.LocomotiveId, out float elapsed))
-                    {
-                        _timeSinceLastRerouteByLocoId[entry.LocomotiveId] = elapsed + WaypointTickInterval;
-                    }
-                    else
-                    {
-                        _timeSinceLastRerouteByLocoId[entry.LocomotiveId] = 0;
+                        ModLocator.Loader.LogError($"Removing orphaned queue for missing locomotive id {entry.LocomotiveId}");
+                        ModStateManager.Shared.RemoveLocoWaypointState(entry.LocomotiveId);
+                        continue;
                     }
 
-                    // Queue each loco once; it stays due every tick until its reroute runs.
-                    if (_timeSinceLastRerouteByLocoId[entry.LocomotiveId] > 4f && _rerouteRequestLocoIdsQueued.Add(entry.LocomotiveId))
+                    // Stopped by the player: nothing until it's resumed. Emptied meanwhile, there's nothing left to pause.
+                    if (entry.Paused)
                     {
-                        _rerouteRequestLocoIdQueue.Enqueue(entry.LocomotiveId);
+                        if (waypointList.Count == 0)
+                        {
+                            listForRemoval.Add(entry);
+                        }
+                        continue;
                     }
-                }
 
-                // Couple to nearest without stopping at the waypoint: the coupling order goes out while still approaching
-                if (entry.UnresolvedWaypoint != null && _autoEngineerService.HasActiveWaypoint(ordersHelper)
-                    && _coupleNearestOnApproach.TryCouple(entry.UnresolvedWaypoint, ordersHelper))
-                {
-                    continue;
-                }
+                    AutoEngineerOrdersHelper ordersHelper = _autoEngineerService.GetOrdersHelper(entry.Locomotive);
 
-                if (ResendIfPlannedForOtherLength(entry, ordersHelper))
-                {
-                    continue;
-                }
+                    if (!_autoEngineerService.IsInWaypointMode(ordersHelper))
+                    {
+                        if (entry.UnresolvedWaypoint != null)
+                        {
+                            entry.UnresolvedWaypoint = null;
+                            ModStateManager.Shared.SaveLocoWaypointState(entry.LocomotiveId, entry);
+                        }
+                        continue;
+                    }
 
-                if (!IsReadyToResolve(entry, ordersHelper))
-                {
-                    continue;
-                }
-
-                // Resolve waypoint order
-                /**
-                 * Unresolved waypoint should be the latest waypoint that this coroutine sent to the loco.
-                 * We can't simply always resolve the first waypoint because we wouldn't know whether the loco has 
-                 * actually performed the AE move order yet.
-                 */
-                if (entry.UnresolvedWaypoint != null)
-                {
-                    if (!_waypointResolver.HandleUnresolvedWaypoint(entry.UnresolvedWaypoint, ordersHelper, WaypointTickInterval))
+                    // Held with an error until the player resumes or deletes the waypoint.
+                    if (entry.UnresolvedWaypoint != null && entry.UnresolvedWaypoint.Errors.Count > 0)
                     {
                         continue;
                     }
-                    else
+
+                    // Up against the car it couples to: easing off it first (the pull-away runs its own order, then the coupling).
+                    if (entry.UnresolvedWaypoint != null && _pullAway.Tick(entry, ordersHelper))
                     {
-                        //ModLocator.Loader.Log($"Finish resolving waypoint {state.UnresolvedWaypoint.Id} {state.UnresolvedWaypoint.Location} for {state.UnresolvedWaypoint.Locomotive.Ident}");
-                        PredictionCheck.Done(entry.UnresolvedWaypoint);
-                        RemoveWaypoint(entry.UnresolvedWaypoint);
-                        FastForwardStopper.AtWaypoint(entry.Locomotive);
+                        continue;
                     }
-                }
 
-                _timeSinceLastRerouteByLocoId.Remove(entry.LocomotiveId);
-
-                // Send next waypoint
-                if (waypointList.Count > 0)
-                {
-                    ModLocator.Loader.LogDebug("Sending next waypoint from QueueTickUpdate");
-                    SendToFirstWaypoint(entry, ordersHelper);
-                }
-
-                // Mark if empty
-                if (waypointList.Count == 0)
-                {
-                    var (assignedRouteId, loop) = RouteAssignmentRegistry.Get(entry.Locomotive.id);
-                    if (loop && !string.IsNullOrEmpty(assignedRouteId))
+                    // Held short of a turn-back by standing cars: shove them clear (a shove under way runs its own orders).
+                    if (entry.UnresolvedWaypoint != null && _shoveClear.Tick(entry, ordersHelper))
                     {
-                        var assignedRoute = RouteRegistry.GetById(assignedRouteId);
-                        if (assignedRoute != null)
-                        {
-                            ModLocator.Loader.Log($"Loco {entry.Locomotive.Ident}: queue empty & looping enabled → reassigning route '{assignedRoute.Name}' (apply mode).");
-                            AddWaypointsFromRoute(entry.Locomotive, assignedRoute);
+                        continue;
+                    }
 
-                            // After reassigning, continue to next loco without marking for removal
-                            continue;
+                    if (_carService.ShouldPeriodicReroute(entry.Locomotive) && _autoEngineerService.HasActiveWaypoint(ordersHelper))
+                    {
+                        if (_timeSinceLastRerouteByLocoId.TryGetValue(entry.LocomotiveId, out float elapsed))
+                        {
+                            _timeSinceLastRerouteByLocoId[entry.LocomotiveId] = elapsed + WaypointTickInterval;
+                        }
+                        else
+                        {
+                            _timeSinceLastRerouteByLocoId[entry.LocomotiveId] = 0;
+                        }
+
+                        // Queue each loco once; it stays due every tick until its reroute runs.
+                        if (_timeSinceLastRerouteByLocoId[entry.LocomotiveId] > 4f && _rerouteRequestLocoIdsQueued.Add(entry.LocomotiveId))
+                        {
+                            _rerouteRequestLocoIdQueue.Enqueue(entry.LocomotiveId);
                         }
                     }
-                    listForRemoval.Add(entry);
+                    else if (!_carService.ShouldPeriodicReroute(entry.Locomotive))
+                    {
+                        // Switched off right after a reroute, the 0 stayed and kept the player's own reroutes silent.
+                        _timeSinceLastRerouteByLocoId.Remove(entry.LocomotiveId);
+                    }
+
+                    // Couple to nearest without stopping at the waypoint: the coupling order goes out while still approaching
+                    if (entry.UnresolvedWaypoint != null && _autoEngineerService.HasActiveWaypoint(ordersHelper)
+                        && _coupleNearestOnApproach.TryCouple(entry.UnresolvedWaypoint, ordersHelper))
+                    {
+                        continue;
+                    }
+
+                    if (ResendIfPlannedForOtherLength(entry, ordersHelper))
+                    {
+                        continue;
+                    }
+
+                    if (!IsReadyToResolve(entry, ordersHelper))
+                    {
+                        continue;
+                    }
+
+                    // Resolve waypoint order
+                    /**
+                     * Unresolved waypoint should be the latest waypoint that this coroutine sent to the loco.
+                     * We can't simply always resolve the first waypoint because we wouldn't know whether the loco has 
+                     * actually performed the AE move order yet.
+                     */
+                    if (entry.UnresolvedWaypoint != null)
+                    {
+                        if (!_waypointResolver.HandleUnresolvedWaypoint(entry.UnresolvedWaypoint, ordersHelper, WaypointTickInterval))
+                        {
+                            continue;
+                        }
+                        else
+                        {
+                            //ModLocator.Loader.Log($"Finish resolving waypoint {state.UnresolvedWaypoint.Id} {state.UnresolvedWaypoint.Location} for {state.UnresolvedWaypoint.Locomotive.Ident}");
+                            PredictionCheck.Done(entry.UnresolvedWaypoint);
+                            RemoveWaypoint(entry.UnresolvedWaypoint);
+                            FastForwardStopper.AtWaypoint(entry.Locomotive);
+                        }
+                    }
+
+                    _timeSinceLastRerouteByLocoId.Remove(entry.LocomotiveId);
+
+                    // Send next waypoint
+                    if (waypointList.Count > 0)
+                    {
+                        ModLocator.Loader.LogDebug("Sending next waypoint from QueueTickUpdate");
+                        SendToFirstWaypoint(entry, ordersHelper);
+                    }
+
+                    // Mark if empty
+                    if (waypointList.Count == 0)
+                    {
+                        var (assignedRouteId, loop) = RouteAssignmentRegistry.Get(entry.Locomotive.id);
+                        if (loop && !string.IsNullOrEmpty(assignedRouteId))
+                        {
+                            var assignedRoute = RouteRegistry.GetById(assignedRouteId);
+                            if (assignedRoute != null)
+                            {
+                                ModLocator.Loader.Log($"Loco {entry.Locomotive.Ident}: queue empty & looping enabled → reassigning route '{assignedRoute.Name}' (apply mode).");
+                                AddWaypointsFromRoute(entry.Locomotive, assignedRoute);
+
+                                // After reassigning, continue to next loco without marking for removal
+                                continue;
+                            }
+                        }
+                        listForRemoval.Add(entry);
+                    }
+                }
+                catch (Exception e)
+                {
+                    HoldAfterError(entry, e);
                 }
             }
 
@@ -465,6 +541,8 @@ namespace RunningOrders
 
             if (isReplacing && entry.Waypoints.Count > 0)
             {
+                // A new order for right now: the train goes, stopped before or not.
+                entry.Paused = false;
                 waypoint.StatusLabel = "Running to waypoint";
                 if (entry.Waypoints[0].Id == entry.UnresolvedWaypoint?.Id)
                 {
@@ -491,6 +569,7 @@ namespace RunningOrders
             ModLocator.Loader.LogDebug($"Saving loco queue state after adding waypoint for loco id: {loco.id}");
             ModStateManager.Shared.SaveLocoWaypointState(loco.id, entry);
             ModLocator.Loader.Log($"Added waypoint for {waypoint.Locomotive.Ident} to {waypoint.Location}");
+            TellIfPaused(entry, loco);
             RestartCoroutine();
         }
 
@@ -523,6 +602,7 @@ namespace RunningOrders
             ModLocator.Loader.LogDebug($"Saving loco queue state after inserting waypoint for loco id: {loco.id}");
             ModStateManager.Shared.SaveLocoWaypointState(loco.id, locoState);
             ModLocator.Loader.Log($"Inserted waypoint for {waypoint.Locomotive.Ident} to {waypoint.Location} at index {beforeWaypointIndex}");
+            TellIfPaused(locoState, loco);
             ResendIfFirstChanged(locoState, sentId);
             RestartCoroutine();
         }
@@ -664,12 +744,53 @@ namespace RunningOrders
             SendToFirstWaypoint(state, ordersHelper);
         }
 
-        public void RemoveCurrentWaypoint(string locoId)
+        // The engineer panel's Stop: the train stops where it is and its queue waits, the waypoint it was on included,
+        // until it's resumed (user, 2026-12-26; Stop used to delete the waypoint and send the train on to the next one).
+        // Letting go of the sent waypoint clears the train's order, on the host (ModStateManager.HostHandleQueueDidChange).
+        // False when there's no queue: then the game's own Stop is all there is to do.
+        public bool PauseQueue(BaseLocomotive loco)
         {
-            LocoWaypointState state = ModStateManager.Shared.GetLocoWaypointState(locoId);
-            if (state.Waypoints.Count > 0)
+            LocoWaypointState state = ModStateManager.Shared.GetLocoWaypointState(loco.id);
+            if (state.Waypoints.Count == 0)
             {
-                RemoveWaypoint(state.Waypoints[0]);
+                return false;
+            }
+            if (!state.Paused)
+            {
+                // The sent copy carries what has happened so far (a refuel, a shove): the queue keeps it for the resume.
+                int index = state.UnresolvedWaypoint == null ? -1 : state.Waypoints.FindIndex(w => w.Id == state.UnresolvedWaypoint.Id);
+                if (index >= 0)
+                {
+                    state.Waypoints[index] = state.UnresolvedWaypoint;
+                }
+                state.UnresolvedWaypoint = null;
+                state.Paused = true;
+                ModLocator.Loader.Log($"{loco.Ident} stopped by the player: its queue of {state.Waypoints.Count} waypoint(s) is paused");
+                ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
+            }
+            Toast.Present($"{loco.Ident} is stopping and its waypoint queue is paused. Resume it in the waypoint window.");
+            return true;
+        }
+
+        // On from where it was stopped: the tick sends the first waypoint again.
+        public void ResumeQueue(BaseLocomotive loco)
+        {
+            LocoWaypointState state = ModStateManager.Shared.GetLocoWaypointState(loco.id);
+            if (!state.Paused)
+            {
+                return;
+            }
+            ModLocator.Loader.Log($"{loco.Ident}: the player resumed its queue of {state.Waypoints.Count} waypoint(s)");
+            state.Paused = false;
+            ModStateManager.Shared.SaveLocoWaypointState(state.LocomotiveId, state);
+            RestartCoroutine();
+        }
+
+        private static void TellIfPaused(LocoWaypointState state, BaseLocomotive loco)
+        {
+            if (state.Paused)
+            {
+                Toast.Present($"{loco.Ident}'s waypoint queue is paused: the waypoint was added, and waits until you resume the queue in the waypoint window.");
             }
         }
 
@@ -723,6 +844,7 @@ namespace RunningOrders
             waypoint.Errors = [];
             waypoint.StatusLabel = "Running to waypoint";
             UpdateWaypoint(waypoint);
+            ResumeQueue(waypoint.Locomotive);
             if (resend)
             {
                 LocoWaypointState state = ModStateManager.Shared.GetLocoWaypointState(waypoint.LocomotiveId);
@@ -796,7 +918,23 @@ namespace RunningOrders
         private void SendToFirstWaypoint(LocoWaypointState state, AutoEngineerOrdersHelper ordersHelper)
         {
             state = ModStateManager.Shared.GetLocoWaypointState(state.LocomotiveId);
-            if (state.Waypoints.Count == 0) return;
+            if (state.Waypoints.Count == 0 || state.Paused) return;
+
+            // Called by the player's changes as well as by the tick: an order that can't be made holds this queue with the
+            // error, wherever it was sent from.
+            try
+            {
+                SendFirst(state, ordersHelper);
+            }
+            catch (Exception e)
+            {
+                _autoEngineerService.CancelActiveOrders(state.Locomotive);   // (not on to where it was going before)
+                HoldAfterError(state, e);
+            }
+        }
+
+        private void SendFirst(LocoWaypointState state, AutoEngineerOrdersHelper ordersHelper)
+        {
 
             ManagedWaypoint waypoint = state.Waypoints.First();
             waypoint.StatusLabel = "Running to waypoint";

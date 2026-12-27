@@ -298,7 +298,8 @@ namespace RunningOrders.Services
         private void TickShoving(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper)
         {
             List<Car> train = carService.EnumerateCoupled(wp.Locomotive);
-            bool stopped = train[0].IsStopped(3f) && train[train.Count - 1].IsStopped(3f);
+            // (Empty for a moment while the game rebuilds the train.)
+            bool stopped = train.Count > 0 && train[0].IsStopped(3f) && train[train.Count - 1].IsStopped(3f);
             if (!_stageSince.TryGetValue(wp.Id, out float since))
             {
                 _stageSince[wp.Id] = since = Time.time;

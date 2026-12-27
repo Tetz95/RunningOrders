@@ -222,7 +222,12 @@ namespace RunningOrders.Services
                     }
 
                     LogicalEnd nearestEnd = carService.ClosestLogicalEndTo(candidate, wp.Location);
-                    GraphRouteSearchExtension.TryFindDistance(Graph.Shared, wp.Location, candidate.LocationFor(nearestEnd), out float totalDistance);
+                    if (!GraphRouteSearchExtension.TryFindDistance(Graph.Shared, wp.Location, candidate.LocationFor(nearestEnd), out float totalDistance))
+                    {
+                        // No way there (a car on a track that isn't connected): the distance comes back as 0, which made it the nearest.
+                        ModLocator.Loader.LogDebug($"No route from the waypoint to {candidate.Ident}; not a car to couple to");
+                        continue;
+                    }
                     if (totalDistance < bestMatchDistance)
                     {
                         bestMatchCar = candidate;

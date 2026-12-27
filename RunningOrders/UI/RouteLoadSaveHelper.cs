@@ -28,7 +28,8 @@ namespace RunningOrders.UI
             {
                 if (_filename != null)
                 {
-                    return Path.Combine(RoutesDirectory, _filename);
+                    // (A typed name stays one file in this folder.)
+                    return Path.Combine(RoutesDirectory, Path.GetFileName(_filename));
                 }
 
                 return RoutesDirectory;

@@ -268,5 +268,19 @@ namespace RunningOrders.Tests
             List<TestCar> train = [new(0, "Whittier"), new(1, isLoco: true), new(2, isLoco: true), new(3, "Sylva"), new(4, "Sylva"), new(5, isLoco: true)];
             Assert.Equal((expectedFirst, expectedLast), CutSelection.KeptBlock(train, index, car => car.IsLoco));
         }
+
+        // ---------- Which side is left standing ----------
+
+        // Numbers for cars, 0 the waypoint's locomotive.
+        [Theory]
+        [InlineData(false, "3,4", "0,1,2", "3,4")]      // cars cut off the far end
+        [InlineData(false, "0,1,2", "3,4", "3,4")]      // counted from the locomotive's own end: the rest stands
+        [InlineData(true, "0,1,2", "3,4", "3,4")]       // cars cut as the active cut, the locomotive with them
+        [InlineData(true, "3,4", "0,1,2", "3,4")]       // the active cut without the locomotive: still never its own side
+        public void InactiveSide_NeverTheLocomotives(bool cutIsActive, string cut, string rest, string expected)
+        {
+            static List<int> Parse(string s) => [.. s.Split(',').Select(int.Parse)];
+            Assert.Equal(Parse(expected), CutSelection.InactiveSide(cutIsActive, Parse(cut), Parse(rest), 0));
+        }
     }
 }

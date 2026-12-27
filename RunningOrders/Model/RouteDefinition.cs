@@ -46,11 +46,17 @@ namespace RunningOrders
             route.Waypoints = dict[ValueKeys.Waypoints].ArrayValue.ToList().Select(v => ManagedWaypoint.FromPropertyValue(v)).Where(w => w != null).ToList();
             route.Section = dict[ValueKeys.Section].StringValue;
             route.SortIndex = dict.TryGetValue(ValueKeys.SortIndex, out Value sortIndex) && !sortIndex.IsNull ? sortIndex.IntValue : 0;
-            route.CreatedAt = DateTime.Parse(dict[ValueKeys.CreatedAt].StringValue, null, System.Globalization.DateTimeStyles.RoundtripKind);
-            route.UpdatedAt = DateTime.Parse(dict[ValueKeys.UpdatedAt].StringValue, null, System.Globalization.DateTimeStyles.RoundtripKind);
+            route.CreatedAt = ParseDate(dict, ValueKeys.CreatedAt);
+            route.UpdatedAt = ParseDate(dict, ValueKeys.UpdatedAt);
 
             return route;
         }
+
+        // Written the same whatever the player's language, so read the same; a date that can't be read doesn't cost the route.
+        private static DateTime ParseDate(IReadOnlyDictionary<string, Value> dict, string key) =>
+            dict.TryGetValue(key, out Value value) && !value.IsNull
+                && DateTime.TryParse(value.StringValue, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out DateTime date)
+                ? date : DateTime.Now;
 
         private static class ValueKeys
         {

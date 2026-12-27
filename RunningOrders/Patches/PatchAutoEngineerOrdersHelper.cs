@@ -28,6 +28,10 @@ namespace RunningOrders
             {
                 return false;
             }
+            if (LeftToTheGame())
+            {
+                return true;
+            }
             Location location = Graph.Shared.ResolveLocationString(waypoint.LocationString);
             _pickedPose = QueuedPose.From(waypoint, GamePickerRedirect.PoseChosen, GamePickerRedirect.PoseLabel, ____locomotive as BaseLocomotive);
             try
@@ -48,8 +52,31 @@ namespace RunningOrders
             {
                 return false;
             }
+            if (LeftToTheGame())
+            {
+                return true;
+            }
             __instance.SetOrdersValue(Game.Messages.AutoEngineerMode.Waypoint, null, maxSpeedMph, null, null);
             return SetWaypointPrefix(waypoint, ref ____locomotive, ref ____persistence);
+        }
+
+        // Playing on a host without Running Orders: no queue would run, so the game takes the waypoint as it does without
+        // the mod. Before, picking a waypoint there did nothing at all.
+        private static bool _told;
+
+        private static bool LeftToTheGame()
+        {
+            if (ModStateManager.Shared.HostRunsQueues)
+            {
+                return false;
+            }
+            if (!_told)
+            {
+                _told = true;
+                ModLocator.Loader.Log("The host doesn't have Running Orders: waypoints go straight to the game, without a queue");
+                Toast.Present("The host doesn't have Running Orders, so waypoints work as they do without it: one at a time.");
+            }
+            return true;
         }
 
         // The pose of the waypoint being added, while SetWaypointPrefix runs (the overwrite question captures it).

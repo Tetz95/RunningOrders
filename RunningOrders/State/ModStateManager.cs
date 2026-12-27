@@ -456,7 +456,8 @@ namespace RunningOrders.State
             }
 
             bool isQueueForSelectedLoco = TrainController.Shared.SelectedLocomotive?.id == newState.LocomotiveId;
-            if (isQueueForSelectedLoco && WaypointWindow.Shared.IsVisible)
+            // (Pausing and resuming changes the window's header too.)
+            if (isQueueForSelectedLoco && WaypointWindow.Shared.IsVisible && oldState.Paused == newState.Paused)
             {
                 // Determine whether only a single waypoint changed for the UI refresh optimization
                 if (WasOnlySingleWaypointChanged(oldState.Waypoints, newState.Waypoints, out var singleChangedWaypoint))
@@ -700,6 +701,10 @@ namespace RunningOrders.State
             _prevRoutes[newRouteState.Id] = RouteDefinition.FromPropertyValue(newRouteState.ToPropertyValue());
             EventBus.Publish(new RouteDidUpdate(newRouteState.Id));
         }
+
+        // The host's mod does the work, and marks the storage it shares with the clients when a railroad loads. Without that
+        // mark this is a client of a host without Running Orders: a queue kept here would never run.
+        public bool HostRunsQueues => StateManager.IsHost || !string.IsNullOrEmpty(_waypointModStorage?.Version);
 
         public LocoWaypointState GetLocoWaypointState(string locoId)
         {
