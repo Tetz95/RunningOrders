@@ -622,8 +622,9 @@ namespace RunningOrders
         }
 
         // The route's waypoints (all, or count of them from start; runs times over) copied to the end of the locomotive's
-        // queue; returns how many were added. keepLastNumber: a "Next number" on the very last one is left out.
-        public int AddWaypointsFromRoute(BaseLocomotive loco, RouteDefinition route, int start = 0, int count = int.MaxValue, int runs = 1, bool keepLastNumber = false)
+        // queue; returns how many were added. startSymbol: the train starts as this one, so a "Next number" that would start another
+        // round (its own name again) is left out on the very last one.
+        public int AddWaypointsFromRoute(BaseLocomotive loco, RouteDefinition route, int start = 0, int count = int.MaxValue, int runs = 1, string startSymbol = null)
         {
             if (loco == null || route == null) return 0;
 
@@ -647,9 +648,14 @@ namespace RunningOrders
                     ModLocator.Loader.LogDebug($"Failed to add waypoint {rw.Id} from route {route.Name} to {loco.Ident} queue");
                 }
             }
-            if (keepLastNumber && validWaypointsAdded > 0 && state.Waypoints.Last().TimetableSymbol == TrainSymbol.NextNumber)
+            if (startSymbol != null && validWaypointsAdded > 0)
             {
-                state.Waypoints.Last().TimetableSymbol = null;
+                ManagedWaypoint last = state.Waypoints.Last();
+                if (last.TimetableSymbol == TrainSymbol.NextNumber
+                    && (string.IsNullOrEmpty(last.SymbolName) || last.SymbolName == SymbolCount.NameOf(startSymbol)))
+                {
+                    last.TimetableSymbol = null;
+                }
             }
             ModLocator.Loader.LogDebug($"Saving loco queue state after adding waypoints from route id {route.Id} for loco id: {loco.id}");
             ModStateManager.Shared.SaveLocoWaypointState(loco.id, state);

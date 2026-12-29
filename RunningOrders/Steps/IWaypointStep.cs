@@ -35,9 +35,9 @@ namespace RunningOrders.Steps
         {
             if (String.IsNullOrEmpty(waypoint.TimetableSymbol)) return;
 
-            if (waypoint.TimetableSymbol == Services.TrainSymbol.NextNumber)
+            if (Services.TrainSymbol.GoesByNumber(waypoint.TimetableSymbol))
             {
-                Services.TrainSymbol.CountUp(waypoint);
+                Services.TrainSymbol.ChangeByNumber(waypoint);
                 return;
             }
 

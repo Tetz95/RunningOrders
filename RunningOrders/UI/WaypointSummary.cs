@@ -48,7 +48,8 @@ namespace RunningOrders.UI
             if (!string.IsNullOrEmpty(wp.TimetableSymbol))
             {
                 parts.Add(wp.TimetableSymbol == WaypointResolver.RemoveTrainSymbolString ? "remove symbol"
-                    : wp.TimetableSymbol == Services.TrainSymbol.NextNumber ? (wp.SymbolStep > 1 ? $"next number (+{wp.SymbolStep})" : "next number")
+                    : wp.TimetableSymbol == Services.TrainSymbol.NextNumber ? (wp.SymbolStep > 1 ? $"next number (+{wp.SymbolStep})" : "next number") + (string.IsNullOrEmpty(wp.SymbolName) ? "" : $" as {wp.SymbolName}")
+                    : wp.TimetableSymbol == Services.TrainSymbol.SameNumber ? $"same number as {(string.IsNullOrEmpty(wp.SymbolName) ? "(no name chosen)" : wp.SymbolName)}"
                     : $"symbol {wp.TimetableSymbol}");
             }
             if (wp.Order.WillWait && wp.StopAtWaypoint)

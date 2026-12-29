@@ -153,7 +153,7 @@ namespace RunningOrders.Services
                 TrainSymbol.Set(loco, loco.trainCrewId, schedule.StartSymbol);
             }
             // The next start gives the train its number again, so the last run doesn't count on to one it won't run.
-            int added = WaypointQueueController.Shared.AddWaypointsFromRoute(loco, route, runs: schedule.Runs, keepLastNumber: schedule.StartSymbol != null);
+            int added = WaypointQueueController.Shared.AddWaypointsFromRoute(loco, route, runs: schedule.Runs, startSymbol: schedule.StartSymbol);
             int wanted = route.Waypoints.Count * schedule.Runs;
             if (added == 0)
             {

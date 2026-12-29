@@ -51,8 +51,10 @@ at load.
   have Auto Dest on get the new train's stops at once (3.4.1), wherever the train stands; the game does it only for cars
   that have stood at a station for 10 seconds. A car with a crew of its own follows that crew's symbol. *Next number*
   (3.5.0) counts the train's own symbol up (1 to 2, P7 to P8; by 1, or up to 10), so a route can be run again under the
-  next numbers. If the next number isn't in the timetable, the queue holds with an error; as the last waypoint, with
-  nothing to hold, the train keeps its symbol.
+  next numbers. *Same number, other name* is for trains with a name for each direction: with PWHEL1 out and PELWH1 back,
+  choose it with *Train name* PELWH# at the far end, and Next number with PWHEL# back home, and the next round is PWHEL2 and
+  PELWH2. If the new symbol isn't in the timetable, the queue holds with an error; as the last waypoint, with nothing to
+  hold, the train keeps its symbol.
 - **Work cars** switched on or off at a waypoint, stopping or passing: the game's MoW work cars (Enabled, Same Route
   Only) and, with ashenmare's [Weed Sprayer](https://www.nexusmods.com/railroader/mods/1996) 0.3.0 or newer, its spray cars (Spray, Route only). Every such car in the
   train is switched, after any coupling there and before the cut.

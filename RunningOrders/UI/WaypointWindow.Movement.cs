@@ -48,7 +48,19 @@ namespace RunningOrders.UI
                 onWaypointChange(waypoint);
             }));
 
-            AddLabelOnlyTooltip(trainSymbolField, "Then change symbol", "Change to this timetable train symbol once this waypoint is reached.\n\nNext number counts the train's own symbol up, 1 to 2, say, so one route can be run again under the next numbers. If the next number isn't in the timetable, the train holds here and says so.");
+            AddLabelOnlyTooltip(trainSymbolField, "Then change symbol", "Change to this timetable train symbol once this waypoint is reached.\n\nNext number counts the train's own symbol up, 1 to 2, say, so one route can be run again under the next numbers.\n\nSame number, other name is for trains with a name for each direction: PWHEL1 out, PELWH1 back.\n\nIf the new symbol isn't in the timetable, the train holds here and says so.");
+
+            if (TrainSymbol.GoesByNumber(waypoint.TimetableSymbol))
+            {
+                bool same = waypoint.TimetableSymbol == TrainSymbol.SameNumber;
+                var (names, nameValues, selectedName) = BuildSymbolNameChoices(same ? "Choose a name" : "Keep its name", waypoint.SymbolName);
+                var nameField = builder.AddField("Train name", builder.AddDropdown(names, selectedName, (int idx) =>
+                {
+                    waypoint.SymbolName = nameValues[idx];
+                    onWaypointChange(waypoint);
+                }));
+                AddLabelOnlyTooltip(nameField, "Train name", "The name the number goes under, from the timetable's trains; # stands for the number.\n\nFor a round trip as PWHEL1 and PELWH1, choose Same number, other name with PELWH# at the far end, and Next number with PWHEL# back home. The next round is PWHEL2 and PELWH2.");
+            }
 
             if (waypoint.TimetableSymbol == TrainSymbol.NextNumber)
             {
@@ -197,8 +209,23 @@ namespace RunningOrders.UI
 
         private static (List<string> labels, List<string> values, int selected) BuildTimetableSymbolChoices(string current)
         {
-            return BuildSymbolChoices(["No change", "Remove train symbol", "Next number"],
-                [null, WaypointResolver.RemoveTrainSymbolString, TrainSymbol.NextNumber], current);
+            return BuildSymbolChoices(["No change", "Remove train symbol", "Next number", "Same number, other name"],
+                [null, WaypointResolver.RemoveTrainSymbolString, TrainSymbol.NextNumber, TrainSymbol.SameNumber], current);
+        }
+
+        // The names of the timetable's numbered trains (PWHEL# for PWHEL1, PWHEL2 ...) after this first choice.
+        private static (List<string> labels, List<string> values, int selected) BuildSymbolNameChoices(string first, string current)
+        {
+            List<string> names = [.. (TimetableController.Shared?.Current?.Trains?.Values.Select(t => SymbolCount.NameOf(t.Name)) ?? [])
+                .Where(n => n != null).Distinct().OrderBy(n => n, StringComparer.Ordinal)];
+            List<string> labels = [first, .. names.Select(n => n == "#" ? "# (number only)" : n)];
+            List<string> values = [null, .. names];
+            if (!string.IsNullOrEmpty(current) && !names.Contains(current))
+            {
+                labels.Add($"{current} (not in the timetable)");
+                values.Add(current);
+            }
+            return (labels, values, string.IsNullOrEmpty(current) ? 0 : values.IndexOf(current));
         }
 
         // The timetable's trains after these first choices, and which one is the current value (the first if none is).

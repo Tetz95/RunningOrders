@@ -244,6 +244,7 @@ namespace RunningOrders
         public int MaxSpeedForChange { get => Order.MaxSpeedForChange; set => Order.MaxSpeedForChange = value; }
         public string TimetableSymbol { get => Order.TimetableSymbol; set => Order.TimetableSymbol = value; }
         public int SymbolStep { get => Order.SymbolStep; set => Order.SymbolStep = value; }
+        public string SymbolName { get => Order.SymbolName; set => Order.SymbolName = value; }
         public string Name { get => Order.Name; set => Order.Name = value; }
         public string Notes { get => Order.Notes; set => Order.Notes = value; }
 

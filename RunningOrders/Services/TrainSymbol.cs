@@ -14,6 +14,10 @@ namespace RunningOrders.Services
     {
         // "Next number" in a waypoint's symbol choice. (Symbols in a timetable are capitals, digits and dashes.)
         internal const string NextNumber = "next-train-number";
+        // "Same number, other name": the way back of a train that has a name for each direction.
+        internal const string SameNumber = "same-train-number";
+
+        internal static bool GoesByNumber(string choice) => choice == NextNumber || choice == SameNumber;
 
         internal static bool InTimetable(string symbol) =>
             TimetableController.Shared != null && !string.IsNullOrEmpty(symbol) && TimetableController.Shared.TryGetTrainForSymbol(symbol, out _);
@@ -40,28 +44,33 @@ namespace RunningOrders.Services
             }
         }
 
-        // The next train number: the crew's symbol counted up. When that can't be done the queue holds with the error, as
-        // the train would run the next trip under the wrong number. With nothing after this waypoint there is no trip to
-        // hold, and the train just keeps its symbol.
-        internal static void CountUp(ManagedWaypoint waypoint)
+        // The next train number, or the same number under another name, from the crew's symbol. When that can't be done the
+        // queue holds with the error, as the train would run the next trip under the wrong symbol. With nothing after this
+        // waypoint there is no trip to hold, and the train just keeps its symbol.
+        internal static void ChangeByNumber(ManagedWaypoint waypoint)
         {
+            bool same = waypoint.TimetableSymbol == SameNumber;
             Car locomotive = waypoint.Locomotive;
             string problem;
             if (!TryGetCrew(locomotive, out TrainCrew crew))
             {
-                problem = $"{locomotive.Ident} has no crew, so it has no train number to count up from. Give it a crew and a timetable symbol";
+                problem = $"{locomotive.Ident} has no crew, so it has no train number to go by. Give it a crew and a timetable symbol";
             }
             else if (string.IsNullOrEmpty(crew.TimetableSymbol))
             {
-                problem = $"{locomotive.Ident} has no timetable symbol to count up from. Give its crew one";
+                problem = $"{locomotive.Ident} has no timetable symbol to take the number from. Give its crew one";
             }
-            else if (!SymbolCount.TryNext(crew.TimetableSymbol, waypoint.SymbolStep, out string next))
+            else if (same && string.IsNullOrEmpty(waypoint.SymbolName))
             {
-                problem = $"{locomotive.Ident}'s symbol {crew.TimetableSymbol} has no number to count up. Give its crew one that has";
+                problem = $"{locomotive.Ident} should keep its number under another name, but no name is chosen. Choose one under \"Train name\" on this waypoint";
+            }
+            else if (!SymbolCount.TryNext(crew.TimetableSymbol, same ? 0 : Math.Max(1, waypoint.SymbolStep), waypoint.SymbolName, out string next))
+            {
+                problem = $"{locomotive.Ident}'s symbol {crew.TimetableSymbol} has no number in it. Give its crew one that has";
             }
             else if (!InTimetable(next))
             {
-                problem = $"{locomotive.Ident} runs as {crew.TimetableSymbol} and the next number is {next}, which isn't in the timetable. Add {next} to the timetable";
+                problem = $"{locomotive.Ident} runs as {crew.TimetableSymbol} and should become {next}, which isn't in the timetable. Add {next} to the timetable";
             }
             else
             {
