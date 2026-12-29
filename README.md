@@ -47,7 +47,9 @@ at load.
   tenders and other fuel cars, with their Feed box on and no waybill.
 - **Waiting** for a number of minutes, until a time of day, or until no car in the train is spotted. The game's Fast
   Forward runs through a timed wait and stops just before the train leaves (setting: *Fast Forward through waits*).
-- **Speed and timetable symbol** changes once a waypoint is reached.
+- **Speed and timetable symbol** changes once a waypoint is reached. With the symbol, the passenger cars in the train that
+  have Auto Dest on get the new train's stops at once (3.4.1), wherever the train stands; the game does it only for cars
+  that have stood at a station for 10 seconds. A car with a crew of its own follows that crew's symbol.
 - **Work cars** switched on or off at a waypoint, stopping or passing: the game's MoW work cars (Enabled, Same Route
   Only) and, with ashenmare's [Weed Sprayer](https://www.nexusmods.com/railroader/mods/1996) 0.3.0 or newer, its spray cars (Spray, Route only). Every such car in the
   train is switched, after any coupling there and before the cut.

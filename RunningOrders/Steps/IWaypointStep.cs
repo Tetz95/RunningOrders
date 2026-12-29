@@ -23,7 +23,7 @@ namespace RunningOrders.Steps
         internal static bool LocomotiveMoving(ManagedWaypoint wp) => Mathf.Floor(wp.Locomotive.VelocityMphAbs) > 0;
     }
 
-    // The timetable symbol to change to ("Then change symbol").
+    // The timetable symbol to change to ("Then change symbol"), and the stops of the coaches with Auto Dest on.
     internal class StartStep : IWaypointStep
     {
         public bool Run(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, float tickSeconds)
@@ -52,6 +52,15 @@ namespace RunningOrders.Steps
             string symbol = waypoint.TimetableSymbol == WaypointResolver.RemoveTrainSymbolString ? null : waypoint.TimetableSymbol;
             StateManager.ApplyLocal(new RequestSetTrainCrewTimetableSymbol(crewId, symbol));
             ModLocator.Loader.Log($"[Timetable] {(symbol ?? "None")} for {waypoint.Locomotive.Ident}");
+            try
+            {
+                Services.CoachStops.Update(waypoint.Locomotive, crewId, symbol);
+            }
+            catch (Exception e)
+            {
+                // The symbol is changed; the game sets the stops itself at the next station.
+                ModLocator.Loader.LogError($"[Timetable] Auto Dest stops for {waypoint.Locomotive.Ident}: {e}");
+            }
         }
     }
 
