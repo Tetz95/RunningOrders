@@ -48,7 +48,7 @@ at load.
 - **Waiting** for a number of minutes, until a time of day, or until no car in the train is spotted. The game's Fast
   Forward runs through a timed wait and stops just before the train leaves (setting: *Fast Forward through waits*).
 - **Speed and timetable symbol** changes once a waypoint is reached. With the symbol, the passenger cars in the train that
-  have Auto Dest on get the new train's stops at once (3.4.1), wherever the train stands; the game does it only for cars
+  have Auto Dest on get the new train's stops at once (3.5.0), wherever the train stands; the game does it only for cars
   that have stood at a station for 10 seconds. A car with a crew of its own follows that crew's symbol. *Next number*
   (3.5.0) counts the train's own symbol up (1 to 2, P7 to P8; by 1, or up to 10), so a route can be run again under the
   next numbers. *Same number, other name* is for trains with a name for each direction: with PWHEL1 out and PELWH1 back,
