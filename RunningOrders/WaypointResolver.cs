@@ -96,6 +96,7 @@ namespace RunningOrders
                 UncouplingException => "Uncoupling",
                 CouplingException => "Coupling",
                 RefuelException => "Refueling",
+                TimetableSymbolException => TimetableSymbolException.ErrorType,
                 _ => "Waypoint",
             };
             HandleProcessingError(orderType, exception, wp);

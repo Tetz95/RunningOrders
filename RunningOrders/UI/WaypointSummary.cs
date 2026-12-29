@@ -45,9 +45,11 @@ namespace RunningOrders.UI
             {
                 parts.Add($"then max {wp.MaxSpeedForChange} mph");
             }
-            if (wp.TimetableSymbol != null)
+            if (!string.IsNullOrEmpty(wp.TimetableSymbol))
             {
-                parts.Add(wp.TimetableSymbol.Length == 0 ? "clear symbol" : $"symbol {wp.TimetableSymbol}");
+                parts.Add(wp.TimetableSymbol == WaypointResolver.RemoveTrainSymbolString ? "remove symbol"
+                    : wp.TimetableSymbol == Services.TrainSymbol.NextNumber ? (wp.SymbolStep > 1 ? $"next number (+{wp.SymbolStep})" : "next number")
+                    : $"symbol {wp.TimetableSymbol}");
             }
             if (wp.Order.WillWait && wp.StopAtWaypoint)
             {

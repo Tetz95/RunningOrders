@@ -18,6 +18,7 @@ namespace RunningOrders.State
         public readonly string KeyVersion = "version";
 
         public readonly string KeyRouteAssignments = "routeAssignments";
+        public readonly string KeyRouteSchedules = "routeSchedules";
         public readonly string KeyDelayedBleedAirCutEntries = "delayedBleedAirCars";
 
         public string Version
@@ -54,6 +55,20 @@ namespace RunningOrders.State
                     return;
                 }
                 _keyValueObject[KeyRouteAssignments] = Value.Dictionary(value.ToDictionary(k => k.Key, v => v.Value.ToPropertyValue()));
+            }
+        }
+
+        // The scheduled routes by their id; one that can't be read is left out.
+        public Dictionary<string, RouteSchedule> RouteSchedules
+        {
+            get
+            {
+                Value value = _keyValueObject == null ? Value.Null() : _keyValueObject[KeyRouteSchedules];
+                if (value.IsNull || value.Type != KeyValue.Runtime.ValueType.Dictionary)
+                {
+                    return [];
+                }
+                return value.DictionaryValue.Values.Select(RouteSchedule.FromPropertyValue).Where(s => s != null).ToDictionary(s => s.Id);
             }
         }
 
@@ -113,6 +128,14 @@ namespace RunningOrders.State
             return _keyValueObject.Observe(KeyRouteAssignments, (Value value) =>
             {
                 action(RouteAssignments);
+            }, callInitial);
+        }
+
+        public IDisposable ObserveRouteSchedules(Action<Dictionary<string, RouteSchedule>> action, bool callInitial)
+        {
+            return _keyValueObject.Observe(KeyRouteSchedules, (Value value) =>
+            {
+                action(RouteSchedules);
             }, callInitial);
         }
 

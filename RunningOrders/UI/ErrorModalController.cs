@@ -4,6 +4,7 @@ using TMPro;
 using UI.Builder;
 using UI.Common;
 using UnityEngine;
+using RunningOrders.Model;
 
 namespace RunningOrders.UI
 {
@@ -31,6 +32,11 @@ namespace RunningOrders.UI
         public void ShowProcessingErrorModal(string errorMessage, string orderType, ManagedWaypoint wp)
         {
             ModLocator.Loader.LogDebug("Present processing error modal");
+            if (orderType == TimetableSymbolException.ErrorType)
+            {
+                ShowTrainHeldModal(errorMessage, wp);
+                return;
+            }
             ModalAlertController.Present((UIPanelBuilder builder, Action dismiss) =>
             {
                 builder.AddLabel("Waypoint Error Detected", delegate (TMP_Text text)
@@ -94,6 +100,45 @@ namespace RunningOrders.UI
                 builder.Spacer(16f);
 
                 BuildErrorModalButtons(builder, dismiss);
+            }, width: 800);
+        }
+
+        // Nothing went wrong: the train has no next number to run under, and the player decides what it does. So no advice
+        // about couplings and bug reports.
+        private void ShowTrainHeldModal(string message, ManagedWaypoint wp)
+        {
+            ModalAlertController.Present((UIPanelBuilder builder, Action dismiss) =>
+            {
+                builder.AddLabel($"{wp.Locomotive.Ident} is holding", delegate (TMP_Text text)
+                {
+                    text.fontSize = 22f;
+                    text.horizontalAlignment = HorizontalAlignmentOptions.Center;
+                });
+
+                BuildTextBody(builder, message);
+                builder.Spacer(8f);
+                BuildTextBody(builder, "Its queue waits until you resume or delete this waypoint, here or in the Waypoints window.");
+                builder.Spacer(16f);
+
+                builder.AlertButtons(row =>
+                {
+                    row.AddButtonMedium($"Select {wp.Locomotive.Ident}", () =>
+                    {
+                        TrainController.Shared.SelectedCar = wp.Locomotive;
+                        dismiss?.Invoke();
+                    });
+                    row.AddButtonMedium("Resume waypoint", () =>
+                    {
+                        WaypointQueueController.Shared.ResumeWaypoint(wp);
+                        dismiss?.Invoke();
+                    });
+                    row.AddButtonMedium("Delete waypoint", () =>
+                    {
+                        WaypointQueueController.Shared.DeleteWaypoint(wp);
+                        dismiss?.Invoke();
+                    });
+                    row.AddButtonMedium("Close", () => dismiss?.Invoke());
+                });
             }, width: 800);
         }
 

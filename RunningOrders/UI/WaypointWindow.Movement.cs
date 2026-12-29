@@ -44,12 +44,23 @@ namespace RunningOrders.UI
             var trainSymbolField = builder.AddField($"Then change symbol",
             builder.AddDropdown(labels, selectedIndex, (int idx) =>
             {
-                // Map: 0 = No change (null), 1 = None (""), 2+ = actual symbol names
-                waypoint.TimetableSymbol = values[idx];                 // null or "" or actual symbol
+                waypoint.TimetableSymbol = values[idx];
                 onWaypointChange(waypoint);
             }));
 
-            AddLabelOnlyTooltip(trainSymbolField, "Then change symbol", "Change to this timetable train symbol once this waypoint is reached.");
+            AddLabelOnlyTooltip(trainSymbolField, "Then change symbol", "Change to this timetable train symbol once this waypoint is reached.\n\nNext number counts the train's own symbol up, 1 to 2, say, so one route can be run again under the next numbers. If the next number isn't in the timetable, the train holds here and says so.");
+
+            if (waypoint.TimetableSymbol == TrainSymbol.NextNumber)
+            {
+                int step = Math.Max(1, waypoint.SymbolStep);
+                List<int> steps = [.. Enumerable.Range(1, Math.Max(10, step))];
+                var stepField = builder.AddField("Count up by", builder.AddDropdown([.. steps.Select(n => n.ToString())], step - 1, (int idx) =>
+                {
+                    waypoint.SymbolStep = steps[idx];
+                    onWaypointChange(waypoint);
+                }).Width(80f));
+                AddLabelOnlyTooltip(stepField, "Count up by", "How much is added to the number: 1 takes train 1 to 2, 2 takes it to 3.");
+            }
             return builder;
         }
 
@@ -186,10 +197,13 @@ namespace RunningOrders.UI
 
         private static (List<string> labels, List<string> values, int selected) BuildTimetableSymbolChoices(string current)
         {
-            // 0 = "No change" → do nothing
-            List<string> labels = ["No change", "Remove train symbol"];
-            List<string> values = [null, WaypointResolver.RemoveTrainSymbolString];
+            return BuildSymbolChoices(["No change", "Remove train symbol", "Next number"],
+                [null, WaypointResolver.RemoveTrainSymbolString, TrainSymbol.NextNumber], current);
+        }
 
+        // The timetable's trains after these first choices, and which one is the current value (the first if none is).
+        internal static (List<string> labels, List<string> values, int selected) BuildSymbolChoices(List<string> labels, List<string> values, string current)
+        {
             try
             {
                 var timetable = TimetableController.Shared?.Current; // active timetable
@@ -220,7 +234,13 @@ namespace RunningOrders.UI
                 ModLocator.Loader.LogError($"[TimetableSymbolDropdown] Error building choices: {ex}");
             }
 
-            // Selected index: default to "No change" (0); if current is set, select it if present
+            // One that has gone from the timetable still shows, rather than reading as the first choice.
+            if (!string.IsNullOrEmpty(current) && !values.Contains(current))
+            {
+                labels.Add($"{current} (not in the timetable)");
+                values.Add(current);
+            }
+
             int selected = 0;
             if (!string.IsNullOrEmpty(current))
             {

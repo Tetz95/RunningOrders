@@ -243,6 +243,7 @@ namespace RunningOrders
         public bool WillChangeMaxSpeed { get => Order.WillChangeMaxSpeed; set => Order.WillChangeMaxSpeed = value; }
         public int MaxSpeedForChange { get => Order.MaxSpeedForChange; set => Order.MaxSpeedForChange = value; }
         public string TimetableSymbol { get => Order.TimetableSymbol; set => Order.TimetableSymbol = value; }
+        public int SymbolStep { get => Order.SymbolStep; set => Order.SymbolStep = value; }
         public string Name { get => Order.Name; set => Order.Name = value; }
         public string Notes { get => Order.Notes; set => Order.Notes = value; }
 

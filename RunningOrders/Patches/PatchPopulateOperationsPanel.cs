@@ -6,6 +6,7 @@ using UI.Builder;
 using UI.CarInspector;
 using RunningOrders.Services;
 using RunningOrders.State;
+using RunningOrders.State.Events;
 using RunningOrders.UI;
 
 namespace RunningOrders
@@ -42,6 +43,7 @@ namespace RunningOrders
                 }
 
                 section.FieldLabelWidth = 100f;
+                section.RebuildOnEvent<SchedulesDidChange>();
 
                 section.AddField("Route", section.HStack(row =>
                 {
@@ -77,6 +79,13 @@ namespace RunningOrders
                     {
                         RouteManagerWindow.Shared.Show();
                     });
+                }));
+
+                List<string> starts = [.. StartTimesWindow.Ordered(s => s.LocoId == carID).Select(StartTimesWindow.Short)];
+                section.AddField("Start times", section.HStack(row =>
+                {
+                    row.AddLabel(starts.Count == 0 ? "<i>none</i>" : string.Join(", ", starts)).FlexibleWidth();
+                    row.AddButtonCompact("Edit", () => StartTimesWindow.Shared.Show(RouteAssignmentRegistry.Get(carID).routeId));
                 }));
 
                 if (!string.IsNullOrEmpty(currentRouteId))

@@ -43,6 +43,8 @@ namespace RunningOrders.State
         private Dictionary<string, RouteDefinition> _routes = [];
         private Dictionary<string, RouteAssignment> _routeAssignments = [];
 
+        private Dictionary<string, RouteSchedule> _routeSchedules = [];
+
         private readonly Dictionary<string, IDisposable> _queueObservers = [];
         private readonly Dictionary<string, IDisposable> _routeObservers = [];
         private readonly List<IDisposable> _observers = [];
@@ -55,6 +57,9 @@ namespace RunningOrders.State
         public IReadOnlyDictionary<string, RouteDefinition> Routes => _routes;
 
         public IReadOnlyDictionary<string, RouteAssignment> RouteAssignments => _routeAssignments;
+
+        // The routes started at a time of day, by schedule id. (Change a Copy() of one and save it.)
+        public IReadOnlyDictionary<string, RouteSchedule> RouteSchedules => _routeSchedules;
 
         private WaypointResolver _waypointResolver;
         private RefuelService _refuelService;
@@ -137,6 +142,8 @@ namespace RunningOrders.State
             _locoWaypointStates.Clear();
             _routes.Clear();
             _routeAssignments.Clear();
+            _routeSchedules.Clear();
+            ScheduledRoutes.Clear();
 
             _prevLocoWaypointStates.Clear();
             _prevRoutes.Clear();
@@ -236,6 +243,12 @@ namespace RunningOrders.State
                 _routeAssignments = routeAssignments;
             }, false));
 
+            _observers.Add(_waypointModStorage.ObserveRouteSchedules(routeSchedules =>
+            {
+                _routeSchedules = routeSchedules;
+                EventBus.Publish(new SchedulesDidChange());
+            }, false));
+
             WaypointQueueController.Shared.RestartCoroutine();
         }
 
@@ -261,6 +274,8 @@ namespace RunningOrders.State
             {
                 _routeAssignments.Add(routeAssignment.Key, routeAssignment.Value);
             }
+
+            _routeSchedules = _waypointModStorage.RouteSchedules;
         }
 
         private List<ValidationMessage> ValidateQueueStorageToRuntime()
@@ -643,6 +658,12 @@ namespace RunningOrders.State
                 _waypointModStorage.RouteAssignments = _routeAssignments;
             }
 
+            // Its start times go with it (removed for everyone by the host).
+            if (StateManager.IsHost && _routeSchedules.Values.Any(s => s.RouteId == routeId))
+            {
+                SaveRouteSchedules(_routeSchedules.Values.Where(s => s.RouteId != routeId));
+            }
+
             EventBus.Publish(new RouteDidUpdate(routeId));
         }
 
@@ -776,6 +797,19 @@ namespace RunningOrders.State
             StateManager.ApplyLocal(new PropertyChange(_waypointModStorage.ObjectId, _waypointModStorage.KeyRouteAssignments, propertyValue));
         }
 
+        public void SaveRouteSchedule(RouteSchedule schedule) =>
+            SaveRouteSchedules(_routeSchedules.Values.Where(s => s.Id != schedule.Id).Append(schedule));
+
+        public void RemoveRouteSchedule(string scheduleId) =>
+            SaveRouteSchedules(_routeSchedules.Values.Where(s => s.Id != scheduleId));
+
+        // (The observer takes them back from the storage.)
+        private void SaveRouteSchedules(IEnumerable<RouteSchedule> schedules)
+        {
+            IPropertyValue propertyValue = PropertyValueConverter.RuntimeToSnapshot(Value.Dictionary(schedules.ToDictionary(s => s.Id, s => s.ToPropertyValue())));
+            StateManager.ApplyLocal(new PropertyChange(_waypointModStorage.ObjectId, _waypointModStorage.KeyRouteSchedules, propertyValue));
+        }
+
         public void RegisterDelayedBleedAirCars(List<Car> cars)
         {
             List<DelayedBleedAirCutEntry> listOfEntries = _waypointModStorage.DelayedBleedAirCutEntries;
@@ -864,6 +898,7 @@ namespace RunningOrders.State
                 _locoWaypointStates.Clear();
                 _routes.Clear();
                 _routeAssignments.Clear();
+                _routeSchedules.Clear();
 
                 _prevLocoWaypointStates.Clear();
                 _prevRoutes.Clear();

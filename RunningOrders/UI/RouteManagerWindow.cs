@@ -126,6 +126,7 @@ namespace RunningOrders.UI
             EventBus.Subscribe<RouteDidUpdate>(this, OnRouteDidUpdate);
             EventBus.Subscribe<RoutesDidLoadFromDisk>(this, OnRoutesDidLoadFromDisk);
             EventBus.Subscribe<SelectedCarChanged>(this, OnSelectedCarChanged);
+            EventBus.Subscribe<SchedulesDidChange>(this, OnSchedulesDidChange);
             _routeLoadSaveHelper = new RouteLoadSaveHelper();
 
             if (string.IsNullOrEmpty(_selectedRouteId.Value) && RouteRegistry.Routes.Count > 0)
@@ -181,6 +182,14 @@ namespace RunningOrders.UI
 
         // The loop toggle and the train positions follow the selected locomotive.
         private void OnSelectedCarChanged(SelectedCarChanged _)
+        {
+            if (_customWindow != null && IsVisible)
+            {
+                RebuildWithScrolls();
+            }
+        }
+
+        private void OnSchedulesDidChange(SchedulesDidChange _)
         {
             if (_customWindow != null && IsVisible)
             {
@@ -448,6 +457,7 @@ namespace RunningOrders.UI
                             RebuildWithScrolls();
                         }, placeholder: "Assign section to organize route in list"));
                         BuildLoopFields(route, stack);
+                        BuildStartTimesField(route, stack);
                     });
 
                     detail.ButtonStrip(row =>
@@ -646,6 +656,18 @@ namespace RunningOrders.UI
                 RebuildWithScrolls();
             }));
             WaypointWindow.AddLabelOnlyTooltip(loopField, "Loop", $"Whenever {loco.Ident}'s queue runs empty, this route's waypoints are added to it again. If the queue is empty now, they are added at once.\n\nA locomotive loops one route at a time: this replaces any other route set for it in its Operations panel.");
+        }
+
+        // The locomotives that start this route at a time of day; they're set in the Start Times window.
+        private void BuildStartTimesField(RouteDefinition route, UIPanelBuilder builder)
+        {
+            List<string> starts = [.. StartTimesWindow.Ordered(s => s.RouteId == route.Id).Select(s => $"{StartTimesWindow.LocoName(s)} {StartTimesWindow.Short(s)}")];
+            var field = builder.AddField("Start times", builder.HStack(row =>
+            {
+                row.AddLabel(starts.Count == 0 ? "<i>none</i>" : string.Join(", ", starts)).FlexibleWidth();
+                row.AddButtonCompact("Edit", () => StartTimesWindow.Shared.Show(route.Id));
+            }));
+            WaypointWindow.AddLabelOnlyTooltip(field, "Start times", "A locomotive can start this route by itself at a time of day, once or every day. Unlike a loop, the route is added once and doesn't come back until the next start.");
         }
 
         private void MoveRoute(RouteDefinition route, int direction)

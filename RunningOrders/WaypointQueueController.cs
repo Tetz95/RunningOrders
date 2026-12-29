@@ -159,6 +159,16 @@ namespace RunningOrders
 
         private void DoQueueTickUpdate()
         {
+            // Before the loops, which would fill an empty queue first.
+            try
+            {
+                ScheduledRoutes.Tick();
+            }
+            catch (Exception e)
+            {
+                ReportTickError("scheduled routes", e);
+            }
+
             try
             {
                 HandleLoopingRoutes();
@@ -298,6 +308,10 @@ namespace RunningOrders
                     // Mark if empty
                     if (waypointList.Count == 0)
                     {
+                        if (ScheduledRoutes.TryStartFor(entry.LocomotiveId))
+                        {
+                            continue;
+                        }
                         var (assignedRouteId, loop) = RouteAssignmentRegistry.Get(entry.Locomotive.id);
                         if (loop && !string.IsNullOrEmpty(assignedRouteId))
                         {
@@ -607,9 +621,9 @@ namespace RunningOrders
             RestartCoroutine();
         }
 
-        // The route's waypoints (all, or count of them from start) copied to the end of the locomotive's queue; returns how
-        // many were added.
-        public int AddWaypointsFromRoute(BaseLocomotive loco, RouteDefinition route, int start = 0, int count = int.MaxValue)
+        // The route's waypoints (all, or count of them from start; runs times over) copied to the end of the locomotive's
+        // queue; returns how many were added. keepLastNumber: a "Next number" on the very last one is left out.
+        public int AddWaypointsFromRoute(BaseLocomotive loco, RouteDefinition route, int start = 0, int count = int.MaxValue, int runs = 1, bool keepLastNumber = false)
         {
             if (loco == null || route == null) return 0;
 
@@ -620,7 +634,8 @@ namespace RunningOrders
             var state = ModStateManager.Shared.GetLocoWaypointState(loco.id);
 
             int validWaypointsAdded = 0;
-            foreach (var rw in route.Waypoints.Skip(start).Take(count))
+            List<ManagedWaypoint> toAdd = [.. route.Waypoints.Skip(start).Take(count)];
+            foreach (var rw in Enumerable.Repeat(toAdd, runs).SelectMany(w => w))
             {
                 if (rw.TryCopyForRoute(out ManagedWaypoint copy, loco: loco))
                 {
@@ -631,6 +646,10 @@ namespace RunningOrders
                 {
                     ModLocator.Loader.LogDebug($"Failed to add waypoint {rw.Id} from route {route.Name} to {loco.Ident} queue");
                 }
+            }
+            if (keepLastNumber && validWaypointsAdded > 0 && state.Waypoints.Last().TimetableSymbol == TrainSymbol.NextNumber)
+            {
+                state.Waypoints.Last().TimetableSymbol = null;
             }
             ModLocator.Loader.LogDebug($"Saving loco queue state after adding waypoints from route id {route.Id} for loco id: {loco.id}");
             ModStateManager.Shared.SaveLocoWaypointState(loco.id, state);

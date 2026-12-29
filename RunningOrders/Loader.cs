@@ -102,6 +102,7 @@ namespace RunningOrders
                 waypointQueueGO.AddComponent<ModStateManager>();
                 WaypointWindow = waypointQueueGO.AddComponent<WaypointWindow>();
                 RouteManagerWindow = waypointQueueGO.AddComponent<RouteManagerWindow>();
+                waypointQueueGO.AddComponent<StartTimesWindow>();
                 PendingSwitchRestorer = waypointQueueGO.AddComponent<PendingSwitchRestorer>();
                 WaypointPreviewer = waypointQueueGO.AddComponent<WaypointPreviewer>();
 
@@ -227,6 +228,7 @@ namespace RunningOrders
         {
             WaypointWindow.Register();
             RouteManagerWindow.Register();
+            StartTimesWindow.Shared.Register();
         }
 
         public void Log(string str)

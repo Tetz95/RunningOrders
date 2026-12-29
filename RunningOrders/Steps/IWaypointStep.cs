@@ -1,5 +1,4 @@
 using Game.Messages;
-using Game.State;
 using Model.AI;
 using System;
 using UI.Common;
@@ -36,6 +35,12 @@ namespace RunningOrders.Steps
         {
             if (String.IsNullOrEmpty(waypoint.TimetableSymbol)) return;
 
+            if (waypoint.TimetableSymbol == Services.TrainSymbol.NextNumber)
+            {
+                Services.TrainSymbol.CountUp(waypoint);
+                return;
+            }
+
             string crewId = waypoint.Locomotive?.trainCrewId;
             if (string.IsNullOrEmpty(crewId))
             {
@@ -50,17 +55,7 @@ namespace RunningOrders.Steps
             }
 
             string symbol = waypoint.TimetableSymbol == WaypointResolver.RemoveTrainSymbolString ? null : waypoint.TimetableSymbol;
-            StateManager.ApplyLocal(new RequestSetTrainCrewTimetableSymbol(crewId, symbol));
-            ModLocator.Loader.Log($"[Timetable] {(symbol ?? "None")} for {waypoint.Locomotive.Ident}");
-            try
-            {
-                Services.CoachStops.Update(waypoint.Locomotive, crewId, symbol);
-            }
-            catch (Exception e)
-            {
-                // The symbol is changed; the game sets the stops itself at the next station.
-                ModLocator.Loader.LogError($"[Timetable] Auto Dest stops for {waypoint.Locomotive.Ident}: {e}");
-            }
+            Services.TrainSymbol.Set(waypoint.Locomotive, crewId, symbol);
         }
     }
 

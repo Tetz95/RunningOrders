@@ -71,7 +71,10 @@ namespace RunningOrders.Model
 
         public bool WillChangeMaxSpeed { get; set; }
         public int MaxSpeedForChange { get; set; }
+        // null: no change; WaypointResolver.RemoveTrainSymbolString: none; TrainSymbol.NextNumber: the crew's own symbol
+        // counted up by SymbolStep; else the symbol.
         public string TimetableSymbol { get; set; }
+        public int SymbolStep { get; set; } = 1;
 
         public string Name { get; set; } = "";
         public string Notes { get; set; } = "";

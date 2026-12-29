@@ -257,6 +257,60 @@ namespace RunningOrders
             return "showing " + name;
         }
 
+        // ---------- Start times ----------
+
+        // A start time as the Start Times window makes it, switched on: time "6:00", repeat "daily" or "once", symbol "-"
+        // to keep the crew's. Returns its id.
+        public static string StartTimeAdd(string loco, string route, string time, string repeat, string symbol, string runs)
+        {
+            if (!TryLoco(loco, out BaseLocomotive locomotive, out string error)) return error;
+            RouteDefinition definition = RouteByName(route);
+            if (definition == null) return "no route " + route;
+            if (!RouteSchedule.TryParseTime(time, out int minutes)) return "no time " + time;
+            var schedule = new RouteSchedule
+            {
+                LocoId = locomotive.id,
+                RouteId = definition.Id,
+                StartMinutes = minutes,
+                EveryDay = repeat == "daily",
+                StartSymbol = symbol == "-" ? null : symbol,
+                Runs = int.Parse(runs, CultureInfo.InvariantCulture),
+                Enabled = true,
+            };
+            schedule.Arm(global::Game.TimeWeather.Now.TotalSeconds);
+            ModStateManager.Shared.SaveRouteSchedule(schedule);
+            return StartTimes();
+        }
+
+        public static string StartTimes()
+        {
+            List<RouteSchedule> all = UI.StartTimesWindow.Ordered();
+            return $"{all.Count} start time(s), now {Services.ScheduledRoutes.When(global::Game.TimeWeather.Now.TotalSeconds)}" + string.Concat(all.Select(s =>
+                $" | {UI.StartTimesWindow.LocoName(s)} {RouteRegistry.GetById(s.RouteId)?.Name ?? "no route"} {UI.StartTimesWindow.Short(s)} as {s.StartSymbol ?? "-"} runs {s.Runs} next {Services.ScheduledRoutes.When(s.NextStart)} last {s.LastResult ?? "-"}"));
+        }
+
+        public static string StartTimesClear()
+        {
+            foreach (string id in ModStateManager.Shared.RouteSchedules.Keys.ToList())
+            {
+                ModStateManager.Shared.RemoveRouteSchedule(id);
+            }
+            return StartTimes();
+        }
+
+        public static string StartTimesShow(string route)
+        {
+            UI.StartTimesWindow.Shared.Show(RouteByName(route)?.Id);
+            return "showing";
+        }
+
+        // The timetable symbol of the locomotive's crew.
+        public static string Symbol(string loco)
+        {
+            if (!TryLoco(loco, out BaseLocomotive locomotive, out string error)) return error;
+            return Services.TrainSymbol.TryGetCrew(locomotive, out global::Game.State.TrainCrew crew) ? crew.TimetableSymbol ?? "none" : "no crew";
+        }
+
         private static RouteDefinition RouteByName(string name) => RouteRegistry.Routes.Values.FirstOrDefault(r => r.Name == name);
 
         private static LocoWaypointState State(BaseLocomotive locomotive) => ModStateManager.Shared.GetLocoWaypointState(locomotive.id);

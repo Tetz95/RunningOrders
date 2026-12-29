@@ -49,7 +49,10 @@ at load.
   Forward runs through a timed wait and stops just before the train leaves (setting: *Fast Forward through waits*).
 - **Speed and timetable symbol** changes once a waypoint is reached. With the symbol, the passenger cars in the train that
   have Auto Dest on get the new train's stops at once (3.4.1), wherever the train stands; the game does it only for cars
-  that have stood at a station for 10 seconds. A car with a crew of its own follows that crew's symbol.
+  that have stood at a station for 10 seconds. A car with a crew of its own follows that crew's symbol. *Next number*
+  (3.5.0) counts the train's own symbol up (1 to 2, P7 to P8; by 1, or up to 10), so a route can be run again under the
+  next numbers. If the next number isn't in the timetable, the queue holds with an error; as the last waypoint, with
+  nothing to hold, the train keeps its symbol.
 - **Work cars** switched on or off at a waypoint, stopping or passing: the game's MoW work cars (Enabled, Same Route
   Only) and, with ashenmare's [Weed Sprayer](https://www.nexusmods.com/railroader/mods/1996) 0.3.0 or newer, its spray cars (Spray, Route only). Every such car in the
   train is switched, after any coupling there and before the cut.
@@ -58,6 +61,11 @@ at load.
 - **Saved routes** (the Routes window): save a queue as a route, sort routes into sections and order them, and send a
   route, one waypoint of it, or a waypoint and the rest to the selected locomotive. A locomotive can loop a route: when
   its queue runs empty, the route is added again.
+- **Start times** (3.5.0; the Start Times window, opened with *Edit* in the Routes window or a locomotive's Operations tab): a
+  locomotive starts a route by itself at a time of day, once or every day, optionally as a given train and for up to 10
+  runs. The runs are added to its queue once and don't come back until the next start. The locomotive has to be in Waypoint
+  mode with an empty queue; until it is, the start waits, up to two hours, and then that day is skipped (messages say so).
+  A start goes before a loop's next round. With a start train set, the last waypoint of the last run doesn't count up.
 - **Stop pauses the queue** (3.3.14). The Stop button in the locomotive's window stops the train where it is and pauses
   its queue: nothing is sent, however long the train stands or if the game is saved and loaded, until you press Resume in
   the Waypoints window (or replace the queue). Waypoints added meanwhile wait with the rest.
@@ -94,7 +102,9 @@ Code layout:
   `PredictedYard` for the cars the queue moves; `TrainPredictions` keeps the results). Which cars a cut takes comes from
   `UncouplingService`, for the preview as for the cut itself. `PredictionCheck` logs "Prediction check" when a train
   leaves a waypoint with other cars than were predicted.
-- `UI\` - the Waypoints window (`WaypointWindow.*.cs`, one file per section) and the Routes window.
+- `Model\RouteSchedule.cs` and `Services\ScheduledRoutes.cs` - start times: the first holds the times, the second starts the
+  routes from the queue tick (host). `Services\TrainSymbol.cs` and `SymbolCount.cs` - symbol changes and "Next number".
+- `UI\` - the Waypoints window (`WaypointWindow.*.cs`, one file per section), the Routes window and the Start Times window.
 - `Settings\` - the settings and key bindings (`WaypointQueueSettings`), and their place in Preferences > Mods
   (`SettingsUi`, `KeybindingSettings`, `SettingsSection`).
 
