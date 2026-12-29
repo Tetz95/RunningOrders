@@ -66,31 +66,31 @@ namespace RunningOrders.Services
             }
         }
 
-        public void OrderToRefuel(ManagedWaypoint waypoint, AutoEngineerOrdersHelper ordersHelper, out List<BaseLocomotive> locosForRefuelList)
+        public void OrderToRefuel(ManagedWaypoint waypoint, AutoEngineerOrdersHelper ordersHelper, out List<Car> vehiclesForRefuel)
         {
             ModLocator.Loader.Log($"Beginning order to refuel {waypoint.Locomotive.Ident} for waypoint");
 
-            BaseLocomotive locoForRefuel = null;
-            // A locomotive waiting its turn that has left the game meanwhile (sold) is passed over.
-            waypoint.RefuelLocoIdsQueue.RemoveAll(id => carService.GetLocoById(id) == null);
-            // Only populate the refuel loco id queue if it is currently empty
+            Car vehicleForRefuel = null;
+            // One waiting its turn that has left the game (sold) or the train meanwhile is passed over.
+            HashSet<string> train = [.. carService.EnumerateCoupled(waypoint.Locomotive).Select(c => c.id)];
+            waypoint.RefuelLocoIdsQueue.RemoveAll(id => id != waypoint.Locomotive.id && !train.Contains(id));
+            // Only populate the refuel queue (locomotives and fuel cars) if it is currently empty
             if (waypoint.RefuelLocoIdsQueue.Count > 0)
             {
-                locoForRefuel = carService.GetLocoById(waypoint.RefuelLocoIdsQueue.First());
-                locosForRefuelList = [waypoint.Locomotive];
+                vehicleForRefuel = carService.GetCarById(waypoint.RefuelLocoIdsQueue.First());
+                vehiclesForRefuel = [vehicleForRefuel];
             }
             else
             {
-                locosForRefuelList = waypoint.EnableMultipleRefueling
-                    ? GetCoupledLocosForRefuel(waypoint.Locomotive, waypoint.RefuelLoadId, waypoint.Location)
-                    : [waypoint.Locomotive];
+                vehiclesForRefuel = GetVehiclesForRefuel(waypoint);
 
-                if (locosForRefuelList.Count == 0)
+                if (vehiclesForRefuel.Count == 0)
                 {
                     throw new RefuelException($"No locomotive in {waypoint.Locomotive.Ident}'s train takes {GetLabelForLoadId(waypoint.RefuelLoadId)}. Turn off refueling for this waypoint or choose another loader, then resume.", waypoint);
                 }
-                waypoint.RefuelLocoIdsQueue = locosForRefuelList.Select(l => l.id).ToList();
-                locoForRefuel = locosForRefuelList.First();
+                waypoint.RefuelLocoIdsQueue = vehiclesForRefuel.Select(v => v.id).ToList();
+                vehicleForRefuel = vehiclesForRefuel.First();
+                ModLocator.Loader.Log($"Refueling with {waypoint.RefuelLoadId}, in this order: {String.Join(", ", vehiclesForRefuel.Select(v => v.Ident))}");
             }
 
             waypoint.CurrentlyRefueling = true;
@@ -103,15 +103,16 @@ namespace RunningOrders.Services
             // Make sure AE knows how many cars in case we coupled just before this
             carService.UpdateCarsForAE(waypoint.Locomotive as BaseLocomotive);
 
-            OrderLocomotiveToRefuel(locoForRefuel, waypoint, ordersHelper);
+            OrderToRefuelVehicle(vehicleForRefuel, waypoint, ordersHelper);
         }
 
-        public void OrderLocomotiveToRefuel(BaseLocomotive locoForRefuel, ManagedWaypoint waypoint, AutoEngineerOrdersHelper ordersHelper)
+        // vehicle: the locomotive or fuel car to line up at the loader.
+        public void OrderToRefuelVehicle(Car vehicle, ManagedWaypoint waypoint, AutoEngineerOrdersHelper ordersHelper)
         {
-            Location locationToMove = BeyondArrivalShortfall(waypoint.Locomotive, GetRefuelLocation(locoForRefuel, waypoint));
-            _cachedCarLoadQuantityByFuelCarId.Remove(locoForRefuel.id);
+            Location locationToMove = BeyondArrivalShortfall(waypoint.Locomotive, GetRefuelLocation(vehicle, waypoint));
+            _cachedCarLoadQuantityByFuelCarId.Remove(vehicle.id);
 
-            ModLocator.Loader.Log($"Sending refueling waypoint for {waypoint.Locomotive.Ident} to {locationToMove} to refuel {locoForRefuel.Ident}");
+            ModLocator.Loader.Log($"Sending refueling waypoint for {waypoint.Locomotive.Ident} to {locationToMove} to refuel {vehicle.Ident}");
             waypoint.StatusLabel = $"Moving to refuel {waypoint.RefuelLoadId}";
             waypoint.OverwriteLocation(locationToMove);
             waypoint.Progress.MustStop = true;
@@ -160,24 +161,52 @@ namespace RunningOrders.Services
             return Graph.Shared.Current.LocationByMoving(outward, ArrivalShortfall, checkSwitchAgainstMovement: false, stopAtEndOfTrack: true);
         }
 
-        private List<BaseLocomotive> GetCoupledLocosForRefuel(BaseLocomotive locomotive, string refuelLoadName, Location location)
+        // What this refuel fills, in train order from the end nearest the loader: the locomotive (or every coupled one that
+        // takes the load) and, unless switched off, the fuel cars that feed them.
+        private List<Car> GetVehiclesForRefuel(ManagedWaypoint waypoint)
         {
-            carService.GetTrainEndLocations(locomotive, location, out _, out _, out _, out LogicalEnd closestEnd, out LogicalEnd furthestEnd);
+            BaseLocomotive locomotive = waypoint.Locomotive;
+            string loadId = waypoint.RefuelLoadId;
+            carService.GetTrainEndLocations(locomotive, waypoint.Location, out _, out _, out _, out LogicalEnd closestEnd, out _);
+            List<Car> train = carService.EnumerateCoupled(locomotive, closestEnd);
 
-            if (refuelLoadName == WaterLoadId || refuelLoadName == CoalLoadId)
+            bool Engine(Car c) => loadId == DieselLoadId ? c.CarType.IsLocomotiveDiesel : (loadId == WaterLoadId || loadId == CoalLoadId) && c.CarType.IsLocomotiveSteam;
+            bool Fills(Car c) => waypoint.EnableMultipleRefueling ? Engine(c) : c == locomotive;
+
+            AuxFuelCars.Snapshot aux = waypoint.RefuelFuelCars ? AuxFuelCars.Read() : null;
+            if (aux == null || !train.Any(aux.IsFuelCar))
             {
-                return [.. carService.EnumerateCoupled(locomotive, closestEnd).Where(c => c.CarType.IsLocomotiveSteam).Cast<BaseLocomotive>()];
+                return waypoint.EnableMultipleRefueling ? [.. train.Where(Engine)] : [locomotive];
             }
-            if (refuelLoadName == DieselLoadId)
-            {
-                return [.. carService.EnumerateCoupled(locomotive, closestEnd).Where(c => c.CarType.IsLocomotiveDiesel).Cast<BaseLocomotive>()];
-            }
-            return [];
+
+            // A steam locomotive's own tender is filled as part of the locomotive, declared as a fuel car or not.
+            HashSet<Car> ownTenders = [.. train.Where(c => c.CarType.IsLocomotiveSteam).Select(GetFuelCar)];
+            return RefuelOrder.Vehicles(train, Fills, Engine,
+                link: c => c is BaseLocomotive || c.CarType.IsTender || aux.IsFuelCar(c),
+                fuelCar: c => aux.Feeds(c, loadId) && !ownTenders.Contains(c) && CanFillFuelCar(c, loadId));
         }
 
-        private Location GetRefuelLocation(BaseLocomotive locomotive, ManagedWaypoint waypoint)
+        // A fuel car worth stopping for: the loader fills only the player's cars, and one on a waybill is being delivered
+        // or sent to buy fuel.
+        private static bool CanFillFuelCar(Car car, string loadId)
         {
-            Car fuelCar = GetFuelCar(locomotive);
+            int slotIndex = FuelSlotIndex(car, loadId);
+            if (slotIndex < 0 || !car.IsOwnedByPlayer || car.GetWaybill(OpsController.Shared).HasValue)
+            {
+                return false;
+            }
+            if (!car.GetComponentsInChildren<CarLoadTarget>().Any(t => t.slotIndex == slotIndex))
+            {
+                ModLocator.Loader.Log($"Refuel: {car.Ident} has no place to fill {loadId}; passed over");
+                return false;
+            }
+            float capacity = FuelSlotCapacity(car, slotIndex);
+            return capacity > 0f && (car.GetLoadInfo(slotIndex)?.Quantity ?? 0f) / capacity <= 0.999f;
+        }
+
+        private Location GetRefuelLocation(Car vehicle, ManagedWaypoint waypoint)
+        {
+            Car fuelCar = GetFuelCar(vehicle);
 
             Vector3 loadSlotPosition = GetFuelCarLoadSlotPosition(fuelCar, waypoint, out float slotMaxCapacity);
             waypoint.RefuelMaxCapacity = slotMaxCapacity;
@@ -187,7 +216,7 @@ namespace RunningOrders.Services
                 throw new RefuelException($"Failed to get track graph location from refuel game point {waypoint.RefuelPoint}.", waypoint);
             }
 
-            (Location closestTrainEndLocation, Location furthestTrainEndLocation) = carService.GetTrainEndLocations(locomotive, targetLoaderLocation, out _, out _, out _, out _, out _);
+            (Location closestTrainEndLocation, Location furthestTrainEndLocation) = carService.GetTrainEndLocations(vehicle, targetLoaderLocation, out _, out _, out _, out _, out _);
 
             LogicalEnd furthestFuelCarEnd = carService.ClosestLogicalEndTo(fuelCar, furthestTrainEndLocation);
             LogicalEnd closestFuelCarEnd = carService.GetOppositeEnd(furthestFuelCarEnd);
@@ -197,7 +226,7 @@ namespace RunningOrders.Services
 
             float distanceFromClosestFuelCarEndToSlot = Vector3.Distance(fuelCar.LocationFor(closestFuelCarEnd).GetPosition().ZeroY(), loadSlotPosition.ZeroY());
 
-            float totalTrainLength = CarService.CalculateTotalLength([.. carService.EnumerateCoupled(locomotive)]);
+            float totalTrainLength = CarService.CalculateTotalLength([.. carService.EnumerateCoupled(vehicle)]);
 
             ModLocator.Loader.LogDebug($"Total train length is {totalTrainLength}");
             ModLocator.Loader.LogDebug($"distanceFromFurthestEndOfTrainToFuelCarInclusive is {distanceFromFurthestEndOfTrainToFuelCarInclusive}");
@@ -280,13 +309,13 @@ namespace RunningOrders.Services
         {
             try
             {
-                BaseLocomotive loco = waypoint.RefuelLocoIdsQueue.Count > 0 ? carService.GetLocoById(waypoint.RefuelLocoIdsQueue.First()) : waypoint.Locomotive;
-                Car fuelCar = GetFuelCar(loco);
+                Car vehicle = waypoint.RefuelLocoIdsQueue.Count > 0 ? carService.GetCarById(waypoint.RefuelLocoIdsQueue.First()) : waypoint.Locomotive;
+                Car fuelCar = GetFuelCar(vehicle);
                 Vector3 slot = GetFuelCarLoadSlotPosition(fuelCar, waypoint, out _);
                 Graph.Shared.TryGetLocationFromGamePoint(waypoint.RefuelPoint, 10f, out Location loader);
                 Graph.Shared.TryGetLocationFromGamePoint(slot, 10f, out Location slotLocation);
                 float along = loader.IsValid && slotLocation.IsValid ? Graph.Shared.GetDistanceBetweenClose(slotLocation, loader) : -1f;
-                (Location closest, Location furthest) = carService.GetTrainEndLocations(loco, loader, out _, out _, out _, out _, out _);
+                (Location closest, Location furthest) = carService.GetTrainEndLocations(vehicle, loader, out _, out _, out _, out _, out _);
                 ModLocator.Loader.Log($"Refuel: {fuelCar.Ident} stopped with its {waypoint.RefuelLoadId} slot {Vector3.Distance(slot.ZeroY(), waypoint.RefuelPoint.ZeroY()):0.00} m from the loader ({along:0.00} m along the track); train ends {closest} (nearest the loader) and {furthest}");
             }
             catch (Exception e)
@@ -432,40 +461,37 @@ namespace RunningOrders.Services
             return Traverse.Create(targetLoader).Field("sourceIndustryId").GetValue<string>();
         }
 
-        private Car GetFuelCar(BaseLocomotive locomotive)
+        // The car that holds a vehicle's fuel: a steam locomotive's tender, else the vehicle itself.
+        private static Car GetFuelCar(Car vehicle)
         {
-            Car fuelCar = locomotive;
-            if (locomotive.CarType.IsLocomotiveSteam)
-            {
-                fuelCar = PatchSteamLocomotive.FuelCar(locomotive);
-            }
-            return fuelCar;
+            return vehicle.CarType.IsLocomotiveSteam ? PatchSteamLocomotive.FuelCar(vehicle) : vehicle;
         }
 
-        public bool IsLocoFull(BaseLocomotive locomotive, string refuelLoadName, float refuelMaxCapacity, out bool isIncreasing)
+        public bool IsFull(Car vehicle, string refuelLoadName, out bool isIncreasing)
         {
-            Car fuelCar = GetFuelCar(locomotive);
+            Car fuelCar = GetFuelCar(vehicle);
             int slotIndex = FuelSlotIndex(fuelCar, refuelLoadName);
-            CarLoadInfo? carLoadInfo = slotIndex < 0 ? null : fuelCar.GetLoadInfo(slotIndex);
             isIncreasing = false;
 
-            if (!carLoadInfo.HasValue)
+            if (slotIndex < 0)
             {
-                ModLocator.Loader.LogError($"Locomotive {locomotive.Ident} had a null CarLoadInfo");
+                ModLocator.Loader.LogError($"{fuelCar.Ident} has no {refuelLoadName} slot");
                 return true;
             }
+            // Never loaded yet (a new fuel car): no load info, and the game's loader fills it from nothing.
+            float quantity = fuelCar.GetLoadInfo(slotIndex)?.Quantity ?? 0f;
 
-            if (_cachedCarLoadQuantityByFuelCarId.TryGetValue(locomotive.id, out var oldQuantity) && oldQuantity < carLoadInfo.Value.Quantity)
+            if (_cachedCarLoadQuantityByFuelCarId.TryGetValue(vehicle.id, out var oldQuantity) && oldQuantity < quantity)
             {
                 isIncreasing = true;
             }
-            _cachedCarLoadQuantityByFuelCarId[locomotive.id] = carLoadInfo.Value.Quantity;
+            _cachedCarLoadQuantityByFuelCarId[vehicle.id] = quantity;
 
             // As the game's loader decides it: coal (pounds, with a density) can be capped by the tender's volume below the
             // slot's authored maximum, and the loader stops there.
             float capacity = FuelSlotCapacity(fuelCar, slotIndex);
 
-            bool isFullVanilla = capacity <= 0f || carLoadInfo.Value.Quantity / capacity > 0.999f;
+            bool isFullVanilla = capacity <= 0f || quantity / capacity > 0.999f;
 
             if (isFullVanilla)
             {
@@ -587,9 +613,9 @@ namespace RunningOrders.Services
             return loader;
         }
 
-        public void RepositionToRetryRefueling(ManagedWaypoint waypoint, BaseLocomotive currentRefuelLoco, AutoEngineerOrdersHelper ordersHelper)
+        public void RepositionToRetryRefueling(ManagedWaypoint waypoint, Car currentVehicle, AutoEngineerOrdersHelper ordersHelper)
         {
-            _cachedCarLoadQuantityByFuelCarId.Remove(currentRefuelLoco.id);
+            _cachedCarLoadQuantityByFuelCarId.Remove(currentVehicle.id);
 
             BaseLocomotive locomotive = waypoint.Locomotive;
 
@@ -605,7 +631,7 @@ namespace RunningOrders.Services
             float distanceToMoveAwayFromLoader = 10;
             Location locationToMove = Graph.Shared.LocationByMoving(orientedFurthestEnd, distanceToMoveAwayFromLoader);
 
-            ModLocator.Loader.Log($"Sending retry refueling waypoint for {waypoint.Locomotive.Ident} to {locationToMove} to refuel {currentRefuelLoco.Ident}");
+            ModLocator.Loader.Log($"Sending retry refueling waypoint for {waypoint.Locomotive.Ident} to {locationToMove} to refuel {currentVehicle.Ident}");
             waypoint.StatusLabel = $"Moving to refuel {waypoint.RefuelLoadId}";
             waypoint.OverwriteLocation(locationToMove);
             waypoint.Progress.MustStop = true;

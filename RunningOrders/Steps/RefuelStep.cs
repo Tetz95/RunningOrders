@@ -9,8 +9,8 @@ using RunningOrders.Services;
 
 namespace RunningOrders.Steps
 {
-    // Refueling at a loader found near the mark (stopping waypoints without a coupling). Each locomotive to fill is
-    // lined up at the loader in turn; a locomotive that doesn't fill is repositioned a few times, then the player is
+    // Refueling at a loader found near the mark (stopping waypoints without a coupling). Each locomotive and
+    // fuel car to fill is lined up at the loader in turn; one that doesn't fill is repositioned a few times, then the player is
     // asked to line it up by hand.
     internal class RefuelStep(RefuelService refuelService, ICarService carService) : IWaypointStep
     {
@@ -19,8 +19,8 @@ namespace RunningOrders.Steps
         private const string RefuelNoticeKey = "wpq-refuel";
 
         private readonly Dictionary<string, float> _timeSpentWaitingForRefuel = [];
-        private readonly Dictionary<string, HashSet<string>> _locoIdsWithTroubleRefuelingByWaypointLocoId = [];
-        private readonly Dictionary<string, int> _refuelRetryAttemptsByLocoId = [];
+        private readonly Dictionary<string, HashSet<string>> _idsWithTroubleRefuelingByWaypointLocoId = [];
+        private readonly Dictionary<string, int> _refuelRetryAttemptsById = [];
 
         public bool Run(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, float tickSeconds)
         {
@@ -40,11 +40,11 @@ namespace RunningOrders.Steps
             // Reposition to refuel
             if (wp.WillRefuel && !wp.CurrentlyRefueling && !wp.HasAnyCouplingOrders)
             {
-                refuelService.OrderToRefuel(wp, ordersHelper, out var locosForRefuelList);
-                locosForRefuelList.ForEach(l =>
+                refuelService.OrderToRefuel(wp, ordersHelper, out var vehiclesForRefuel);
+                vehiclesForRefuel.ForEach(v =>
                 {
-                    _timeSpentWaitingForRefuel.Remove(l.id);
-                    _refuelRetryAttemptsByLocoId.Remove(l.id);
+                    _timeSpentWaitingForRefuel.Remove(v.id);
+                    _refuelRetryAttemptsById.Remove(v.id);
                 });
                 return false;
             }
@@ -60,6 +60,14 @@ namespace RunningOrders.Steps
                 return false;
             }
 
+            Car currentVehicle = GetNextVehicleForRefuel(wp);
+            if (currentVehicle == null)
+            {
+                // the last one to fill was uncoupled or sold
+                refuelService.CleanupAfterRefuel(wp, ordersHelper);
+                return true;
+            }
+
             // At the reposition waypoint: begin refueling with animations
             if (!wp.RefuelLoaderAnimated)
             {
@@ -71,33 +79,38 @@ namespace RunningOrders.Steps
                 return false;
             }
 
-            BaseLocomotive currentRefuelLoco = GetNextLocomotiveForRefuel(wp);
-            bool locoIsFull = refuelService.IsLocoFull(currentRefuelLoco, wp.RefuelLoadId, wp.RefuelMaxCapacity, out bool isIncreasing);
+            bool isFull = refuelService.IsFull(currentVehicle, wp.RefuelLoadId, out bool isIncreasing);
             bool loaderIsEmpty = refuelService.IsLoaderEmpty(wp.RefuelIndustryId, wp.RefuelLoadId);
 
             if (isIncreasing)
             {
-                _timeSpentWaitingForRefuel[currentRefuelLoco.id] = 0;
+                _timeSpentWaitingForRefuel[currentVehicle.id] = 0;
             }
 
-            if (locoIsFull || loaderIsEmpty)
+            if (isFull || loaderIsEmpty)
             {
-                _timeSpentWaitingForRefuel.Remove(currentRefuelLoco.id);
-                _refuelRetryAttemptsByLocoId.Remove(currentRefuelLoco.id);
+                _timeSpentWaitingForRefuel.Remove(currentVehicle.id);
+                _refuelRetryAttemptsById.Remove(currentVehicle.id);
 
                 if (wp.RefuelLocoIdsQueue.Count > 0)
                 {
                     wp.RefuelLocoIdsQueue.RemoveAt(0);
+                    if (loaderIsEmpty && wp.RefuelLocoIdsQueue.Count > 0)
+                    {
+                        // Nothing left for the rest of the train either: don't line up each of them for nothing.
+                        ModLocator.Loader.Log($"Refuel: the {wp.RefuelLoadId} loader ran empty with {wp.RefuelLocoIdsQueue.Count} still to fill; going on");
+                        wp.RefuelLocoIdsQueue.Clear();
+                    }
                     wp.RefuelLoaderAnimated = false;
                     refuelService.SetCarLoaderSequencerWantsLoading(wp, false);
                     WaypointQueueController.Shared.UpdateWaypoint(wp);
                 }
 
-                // check if we need to continue refueling additional locomotives
-                BaseLocomotive nextLocoToRefuel = GetNextLocomotiveForRefuel(wp);
-                if (nextLocoToRefuel != null)
+                // check if we need to continue refueling additional locomotives or fuel cars
+                Car nextVehicle = GetNextVehicleForRefuel(wp);
+                if (nextVehicle != null)
                 {
-                    refuelService.OrderLocomotiveToRefuel(nextLocoToRefuel, wp, ordersHelper);
+                    refuelService.OrderToRefuelVehicle(nextVehicle, wp, ordersHelper);
                     return false;
                 }
                 refuelService.CleanupAfterRefuel(wp, ordersHelper);
@@ -115,24 +128,24 @@ namespace RunningOrders.Steps
             // for the level to rise carries on, so a loader that won't load still ends in a retry.
             if (!refuelService.CarLoaderSequencerWantsLoading(wp))
             {
-                ModLocator.Loader.Log($"Refuel: the {wp.RefuelLoadId} loader was switched off while {currentRefuelLoco.Ident} stood at it; switching it back on");
+                ModLocator.Loader.Log($"Refuel: the {wp.RefuelLoadId} loader was switched off while {currentVehicle.Ident} stood at it; switching it back on");
                 refuelService.SetCarLoaderSequencerWantsLoading(wp, true);
             }
 
-            HandleIncrementingRefuelWaitingTime(currentRefuelLoco, tickSeconds);
-            if (_timeSpentWaitingForRefuel[currentRefuelLoco.id] < RefuelTimeoutSeconds)
+            HandleIncrementingRefuelWaitingTime(currentVehicle, tickSeconds);
+            if (_timeSpentWaitingForRefuel[currentVehicle.id] < RefuelTimeoutSeconds)
             {
                 // wait longer before retrying refuel position
                 return false;
             }
 
-            if (ShouldRetryRefuel(currentRefuelLoco.id))
+            if (ShouldRetryRefuel(currentVehicle.id))
             {
-                HandleRetryRefuel(wp, currentRefuelLoco, ordersHelper);
+                HandleRetryRefuel(wp, currentVehicle, ordersHelper);
             }
             else
             {
-                HandleUnableToRefuel(wp, currentRefuelLoco);
+                HandleUnableToRefuel(wp, currentVehicle);
             }
             return false;
         }
@@ -141,17 +154,16 @@ namespace RunningOrders.Steps
         // notices, or puts the loader equipment away.
         public bool Cleanup(ManagedWaypoint wp)
         {
-            if (_locoIdsWithTroubleRefuelingByWaypointLocoId.ContainsKey(wp.Locomotive.id))
+            if (_idsWithTroubleRefuelingByWaypointLocoId.ContainsKey(wp.Locomotive.id))
             {
-                foreach (var locoId in _locoIdsWithTroubleRefuelingByWaypointLocoId[wp.Locomotive.id])
+                foreach (string vehicleId in _idsWithTroubleRefuelingByWaypointLocoId[wp.Locomotive.id])
                 {
-                    TrainController.Shared.TryGetCarForId(locoId, out Car carLoco);
-                    if (carLoco is BaseLocomotive loco)
+                    if (TrainController.Shared.TryGetCarForId(vehicleId, out Car vehicle))
                     {
-                        loco.PostNotice(RefuelNoticeKey, String.Empty);
+                        vehicle.PostNotice(RefuelNoticeKey, String.Empty);
                     }
                 }
-                _locoIdsWithTroubleRefuelingByWaypointLocoId.Remove(wp.Locomotive.id);
+                _idsWithTroubleRefuelingByWaypointLocoId.Remove(wp.Locomotive.id);
                 // return early since we don't want to put away the loader equipment yet
                 return true;
             }
@@ -171,22 +183,22 @@ namespace RunningOrders.Steps
             return true;
         }
 
-        private void HandleIncrementingRefuelWaitingTime(BaseLocomotive currentRefuelLoco, float tickSeconds)
+        private void HandleIncrementingRefuelWaitingTime(Car currentVehicle, float tickSeconds)
         {
-            _timeSpentWaitingForRefuel.TryGetValue(currentRefuelLoco.id, out float elapsed);
-            _timeSpentWaitingForRefuel[currentRefuelLoco.id] = elapsed + tickSeconds;
+            _timeSpentWaitingForRefuel.TryGetValue(currentVehicle.id, out float elapsed);
+            _timeSpentWaitingForRefuel[currentVehicle.id] = elapsed + tickSeconds;
         }
 
-        private bool ShouldRetryRefuel(string locoId)
+        private bool ShouldRetryRefuel(string vehicleId)
         {
-            return !(_refuelRetryAttemptsByLocoId.TryGetValue(locoId, out int attempts) && attempts > MaxRefuelRetryAttempts);
+            return !(_refuelRetryAttemptsById.TryGetValue(vehicleId, out int attempts) && attempts > MaxRefuelRetryAttempts);
         }
 
-        private void HandleRetryRefuel(ManagedWaypoint wp, BaseLocomotive currentRefuelLoco, AutoEngineerOrdersHelper ordersHelper)
+        private void HandleRetryRefuel(ManagedWaypoint wp, Car currentVehicle, AutoEngineerOrdersHelper ordersHelper)
         {
-            _refuelRetryAttemptsByLocoId.TryGetValue(currentRefuelLoco.id, out int attempts);
-            _refuelRetryAttemptsByLocoId[currentRefuelLoco.id] = attempts + 1;
-            _timeSpentWaitingForRefuel.Remove(currentRefuelLoco.id);
+            _refuelRetryAttemptsById.TryGetValue(currentVehicle.id, out int attempts);
+            _refuelRetryAttemptsById[currentVehicle.id] = attempts + 1;
+            _timeSpentWaitingForRefuel.Remove(currentVehicle.id);
 
             int maxSpeed = wp.MaxSpeedAfterRefueling;
             if (maxSpeed == 0) maxSpeed = 35;
@@ -196,37 +208,44 @@ namespace RunningOrders.Steps
             wp.RepositioningToRetryRefuel = true;
             refuelService.SetCarLoaderSequencerWantsLoading(wp, false);
 
-            refuelService.RepositionToRetryRefueling(wp, currentRefuelLoco, ordersHelper);
+            refuelService.RepositionToRetryRefueling(wp, currentVehicle, ordersHelper);
             WaypointQueueController.Shared.UpdateWaypoint(wp);
         }
 
-        private void HandleUnableToRefuel(ManagedWaypoint wp, BaseLocomotive currentRefuelLoco)
+        private void HandleUnableToRefuel(ManagedWaypoint wp, Car currentVehicle)
         {
-            if (!_locoIdsWithTroubleRefuelingByWaypointLocoId.TryGetValue(wp.Locomotive.id, out var set))
+            if (!_idsWithTroubleRefuelingByWaypointLocoId.TryGetValue(wp.Locomotive.id, out var set))
             {
                 set = [];
-                _locoIdsWithTroubleRefuelingByWaypointLocoId.Add(wp.Locomotive.id, set);
+                _idsWithTroubleRefuelingByWaypointLocoId.Add(wp.Locomotive.id, set);
             }
-            if (set.Add(currentRefuelLoco.id))
+            if (set.Add(currentVehicle.id))
             {
                 string message = $"""
-                                The Auto Engineer could not accurately position {currentRefuelLoco.Ident} for refueling.
+                                The Auto Engineer could not accurately position {currentVehicle.Ident} for refueling.
 
-                                Please switch {wp.Locomotive.Ident} to Manual, position {currentRefuelLoco.Ident} for refueling, and then return {wp.Locomotive.Ident} to AE Waypoint mode to continue the queue.
+                                Please switch {wp.Locomotive.Ident} to Manual, position {currentVehicle.Ident} for refueling, and then return {wp.Locomotive.Ident} to AE Waypoint mode to continue the queue.
                                 """;
                 Console.Log(message);
-                currentRefuelLoco.PostNotice(RefuelNoticeKey, "Needs help refueling!");
+                currentVehicle.PostNotice(RefuelNoticeKey, "Needs help refueling!");
                 ModalAlertController.PresentOkay("Refueling Issue", message);
             }
         }
 
-        private BaseLocomotive GetNextLocomotiveForRefuel(ManagedWaypoint waypoint)
+        // The locomotive or fuel car being filled, or null when none is left. One uncoupled or sold meanwhile is passed over.
+        private Car GetNextVehicleForRefuel(ManagedWaypoint waypoint)
         {
-            if (waypoint.RefuelLocoIdsQueue.Count == 0)
+            while (waypoint.RefuelLocoIdsQueue.Count > 0)
             {
-                return null;
+                Car vehicle = carService.GetCarById(waypoint.RefuelLocoIdsQueue[0]);
+                if (vehicle != null && (vehicle.id == waypoint.Locomotive.id || carService.EnumerateCoupled(waypoint.Locomotive).Contains(vehicle)))
+                {
+                    return vehicle;
+                }
+                ModLocator.Loader.Log($"Refuel: {vehicle?.Ident.ToString() ?? "a vehicle to fill"} is no longer in {waypoint.Locomotive.Ident}'s train; passed over");
+                waypoint.RefuelLocoIdsQueue.RemoveAt(0);
             }
-            return carService.GetLocoById(waypoint.RefuelLocoIdsQueue.First());
+            return null;
         }
     }
 }

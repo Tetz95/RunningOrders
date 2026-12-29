@@ -393,6 +393,7 @@ namespace RunningOrders
         public string RefuelLoaderRegisteredId { get => Order.RefuelLoaderRegisteredId; set => Order.RefuelLoaderRegisteredId = value; }
         public int RefuelingSpeedLimit { get => Order.RefuelingSpeedLimit; set => Order.RefuelingSpeedLimit = value; }
         public bool EnableMultipleRefueling { get => Order.EnableMultipleRefueling; set => Order.EnableMultipleRefueling = value; }
+        public bool RefuelFuelCars { get => Order.RefuelFuelCars; set => Order.RefuelFuelCars = value; }
         public float RefuelMaxCapacity { get => Progress.RefuelMaxCapacity; set => Progress.RefuelMaxCapacity = value; }
         public bool CurrentlyRefueling { get => Progress.CurrentlyRefueling; set => Progress.CurrentlyRefueling = value; }
         public int MaxSpeedAfterRefueling { get => Progress.MaxSpeedAfterRefueling; set => Progress.MaxSpeedAfterRefueling = value; }

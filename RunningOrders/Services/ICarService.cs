@@ -25,5 +25,6 @@ namespace RunningOrders.Services
         bool ShouldPeriodicReroute(BaseLocomotive locomotive);
         void TogglePeriodicRerouteForLoco(BaseLocomotive locomotive);
         BaseLocomotive GetLocoById(string locoId);
+        Car GetCarById(string carId);
     }
 }

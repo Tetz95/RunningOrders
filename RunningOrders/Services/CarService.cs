@@ -393,6 +393,12 @@ namespace RunningOrders.Services
             return null;
         }
 
+        // Any car by id, null if it has left the game.
+        public Car GetCarById(string carId)
+        {
+            return TrainController.Shared.TryGetCarForId(carId, out Car car) ? car : null;
+        }
+
         public static float CalculateTotalLength(List<Car> cars)
         {
             return AutoEngineerPlanner.CalculateTotalLength(cars);

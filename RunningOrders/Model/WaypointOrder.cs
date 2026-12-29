@@ -49,6 +49,8 @@ namespace RunningOrders.Model
         public string RefuelLoaderRegisteredId { get; set; }
         public int RefuelingSpeedLimit { get; set; } = 5;
         public bool EnableMultipleRefueling { get; set; } = true;
+        // Also the fuel tenders and aux fuel cars that feed the locomotives (Aux Fuel Cars and Remote MU).
+        public bool RefuelFuelCars { get; set; } = true;
 
         public bool WillWait { get; set; }
         public WaitType WaitMode { get; set; } = WaitType.Duration;

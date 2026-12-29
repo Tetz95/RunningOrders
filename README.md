@@ -41,7 +41,10 @@ at load.
   car is the nearest when the train gets there) shows as "or more", with the reason.
 - **Stopping or passing.** A waypoint can be passed without stopping, at a speed of your choice; the train is handed on
   to the next waypoint before it would brake.
-- **Refueling** at a nearby coal, water or diesel loader, slot by slot.
+- **Refueling** at a nearby coal, water or diesel loader, slot by slot. With ashenmare's
+  [Aux Fuel Cars and Remote MU](https://www.nexusmods.com/railroader/mods/475), also the fuel tenders and aux fuel cars that feed the
+  locomotives (3.4.0; *Refuel Fuel Cars* on the waypoint, on by default): those coupled to an engine through engines,
+  tenders and other fuel cars, with their Feed box on and no waybill.
 - **Waiting** for a number of minutes, until a time of day, or until no car in the train is spotted. The game's Fast
   Forward runs through a timed wait and stops just before the train leaves (setting: *Fast Forward through waits*).
 - **Speed and timetable symbol** changes once a waypoint is reached.

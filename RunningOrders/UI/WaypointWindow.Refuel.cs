@@ -44,8 +44,19 @@ namespace RunningOrders.UI
                 }));
             });
 
-if (waypoint.WillRefuel)
+            if (waypoint.WillRefuel)
             {
+                if (AuxFuelCars.Available)
+                {
+                    var fuelCarsField = builder.AddField("Refuel Fuel Cars", builder.AddToggle(() => waypoint.RefuelFuelCars, val =>
+                    {
+                        waypoint.RefuelFuelCars = val;
+                        onWaypointChange(waypoint);
+                    }));
+                    AddLabelOnlyTooltip(fuelCarsField, "Refuel Fuel Cars", "Also fill the fuel tenders and aux fuel cars that feed the locomotives (from Aux Fuel Cars and Remote MU), one after another. " +
+                        "Cars with their Feed box off or on a waybill are left alone.\n\nA big fuel car takes a while: a diesel stand needs about 20 minutes for 8,000 gallons at normal game speed.");
+                }
+
                 var refuelSpeedLimitField = builder.AddField($"Refuel speed limit", builder.HStack((UIPanelBuilder field) =>
                 {
                     field.AddLabel($"{waypoint.RefuelingSpeedLimit} mph")
