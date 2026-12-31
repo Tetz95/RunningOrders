@@ -66,6 +66,17 @@ namespace RunningOrders.Tests
         }
 
         [Fact]
+        public void LightsTheFireInTime()
+        {
+            RouteSchedule schedule = Six(At(4, 20));
+            Assert.False(schedule.TimeToLight(At(4, 23), 1.5));
+            Assert.False(schedule.TimeToLight(At(5, 4, 24), 1.5));
+            Assert.True(schedule.TimeToLight(At(5, 4, 25), 1.5));       // 90 minutes and the 5 to spare
+            Assert.True(schedule.TimeToLight(At(5, 5, 59), 1.5));
+            Assert.True(schedule.TimeToLight(At(4, 23), 8));            // the relight takes longer than is left
+        }
+
+        [Fact]
         public void ClockSetBack_IsNoticed()
         {
             RouteSchedule schedule = Six(At(5, 18));

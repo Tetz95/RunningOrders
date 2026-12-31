@@ -31,7 +31,7 @@ namespace RunningOrders.UI
                     field.Spacer(8f);
                 }));
                 AddLabelOnlyTooltip(holdField, "Fire", "This is the last waypoint, so the fire stays down. Add the next waypoint and the fire is " +
-                    "lit again (if Hot again before leaving is on) before the train goes on.\n\nFinish now ends this waypoint with the fire as it is.");
+                    "lit again (if Hot again before leaving is on) before the train goes on.\n\nA start time for this locomotive also lights the fire, early enough to have steam at the start.\n\nFinish now ends this waypoint with the fire as it is.");
                 return;
             }
             if (waypoint.RaisingSteam)

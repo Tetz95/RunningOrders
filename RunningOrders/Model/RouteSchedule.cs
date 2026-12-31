@@ -37,6 +37,9 @@ namespace RunningOrders.Model
             : now <= NextStart + MaxLateSeconds ? Timing.Due
             : Timing.TooLate;
 
+        // The fire is to be lit now for the next start: the time left is what the relight takes, plus five minutes.
+        public bool TimeToLight(double now, double relightHours) => now + relightHours * 3600 + 300 >= NextStart;
+
         // Aims at the first start after now.
         public void Arm(double now) => NextStart = FirstAfter(StartMinutes, now);
 

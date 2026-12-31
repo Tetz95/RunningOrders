@@ -107,12 +107,13 @@ namespace RunningOrders.Steps
             {
                 return true;
             }
-            // The last waypoint: the fire stays down (and the waypoint stays current) until the next one is queued or the
-            // player finishes it ("Finish now", SteamWaitSkipped).
+            // The last waypoint: the fire stays down (and the waypoint stays current) until the next one is queued, by the
+            // player or by a scheduled start (ScheduledRoutes), or the player finishes it ("Finish now", SteamWaitSkipped).
             if (!wp.SteamWaitSkipped && !FireSteps.NextWillFollow(wp))
             {
                 wp.Progress.HoldingForNext = true;
-                string label = wp.FireWhileStanding == ManagedWaypoint.FireStandMode.Bank ? "Fire banked until the next waypoint" : "Fire out until the next waypoint";
+                string label = ScheduledRoutes.LitFor(wp.LocomotiveId) is { } time ? $"Fire lit for the {time} start"
+                    : wp.FireWhileStanding == ManagedWaypoint.FireStandMode.Bank ? "Fire banked until the next waypoint" : "Fire out until the next waypoint";
                 if (wp.StatusLabel != label)
                 {
                     wp.StatusLabel = label;

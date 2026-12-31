@@ -67,6 +67,8 @@ at load.
   locomotive starts a route by itself at a time of day, once or every day, optionally as a given train and for up to 10
   runs. The runs are added to its queue once and don't come back until the next start. The locomotive has to be in Waypoint
   mode with an empty queue; until it is, the start waits, up to two hours, and then that day is skipped (messages say so).
+  A last waypoint that only holds with a steam engine's fire banked or out doesn't keep the start waiting, and the fire is
+  lit early enough to have steam at the start time (3.5.1, with Realistic Steam and Fuel Use).
   A start goes before a loop's next round. With a start train set, the last waypoint of the last run doesn't count up.
 - **Stop pauses the queue** (3.3.14). The Stop button in the locomotive's window stops the train where it is and pauses
   its queue: nothing is sent, however long the train stands or if the game is saved and loaded, until you press Resume in

@@ -169,7 +169,7 @@ namespace RunningOrders.UI
                 row.AddDropdown(["Every day", "Once"], schedule.EveryDay ? 0 : 1, index => Change(s => s.EveryDay = index == 0)).Width(130f);
                 row.Spacer();
             }));
-            WaypointWindow.AddLabelOnlyTooltip(timeField, "Start at", "At this time the route is added to the locomotive's queue, once for each run. After that the locomotive is free: the route doesn't come back until the next start.\n\nThe locomotive has to be in Waypoint mode with an empty queue. If it isn't, it starts as soon as it is, up to 2 hours late. After that the day is skipped, and a message says why.");
+            WaypointWindow.AddLabelOnlyTooltip(timeField, "Start at", "At this time the route is added to the locomotive's queue, once for each run. After that the locomotive is free: the route doesn't come back until the next start.\n\nThe locomotive has to be in Waypoint mode with an empty queue. If it isn't, it starts as soon as it is, up to 2 hours late. After that the day is skipped, and a message says why.\n\nA last waypoint that keeps a steam engine's fire banked or out doesn't hold the start back. The fire is lit early enough to have steam at the start time.");
 
             var (labels, values, selected) = WaypointWindow.BuildSymbolChoices(["Keep its symbol"], [null], schedule.StartSymbol);
             var symbolField = builder.AddField("Start as train", builder.AddDropdown(labels, selected, index => Change(s => s.StartSymbol = values[index])));

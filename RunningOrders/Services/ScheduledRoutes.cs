@@ -13,12 +13,57 @@ namespace RunningOrders.Services
     // Starts the scheduled routes (RouteSchedule) when their time comes. Run by the queue tick, so on the host only.
     // A locomotive starts its route when it is in Waypoint mode with nothing left in its queue: one that is still working,
     // or that the player drives, is never taken over. It can start up to two hours late; then the day is skipped.
+    // A last waypoint that holds with the fire down (FireUpStep) waits for just this, so it counts as nothing left; and with
+    // the fire down, the engine is lit early enough to have steam at the start (Realistic Steam and Fuel Use, RfuFire).
     internal static class ScheduledRoutes
     {
         // What each schedule that is due waits for, so that it's told once and not on every tick.
         private static readonly Dictionary<string, string> Waiting = [];
 
-        internal static void Clear() => Waiting.Clear();
+        // The start (game seconds) each schedule's engine was lit for: once, so a fire the player puts out again stays out.
+        private static readonly Dictionary<string, double> Lit = [];
+
+        // When each schedule's fire was last looked at (game seconds): RFU works out its whole feed for every look.
+        private static readonly Dictionary<string, double> FireLookedAt = [];
+        private const double FireLookSeconds = 120;
+
+        internal static void Clear()
+        {
+            Waiting.Clear();
+            Lit.Clear();
+            FireLookedAt.Clear();
+        }
+
+        // The start the locomotive's fire was lit for ("6:00"), null if it wasn't.
+        internal static string LitFor(string locoId) => Lit.Count == 0 ? null
+            : ModStateManager.Shared.RouteSchedules.Values.FirstOrDefault(s => s.LocoId == locoId && s.Enabled
+                && Lit.TryGetValue(s.Id, out double start) && start == s.NextStart)?.TimeText;
+
+        // Lights a banked or dead fire in time for the start. Whether the waypoint it stands at says Hot again before leaving
+        // doesn't matter: without steam the train can't start on time.
+        private static void LightFire(RouteSchedule schedule, double now)
+        {
+            if ((Lit.TryGetValue(schedule.Id, out double start) && start == schedule.NextStart)
+                || (FireLookedAt.TryGetValue(schedule.Id, out double looked) && now >= looked && now - looked < FireLookSeconds))
+            {
+                return;
+            }
+            FireLookedAt[schedule.Id] = now;
+            if (WhyNotNow(schedule, out BaseLocomotive loco, out _) != null || loco is not SteamLocomotive || !RfuFire.Available
+                || RfuFire.FireOf(loco) is null or "hot" || RfuFire.RelightHours(loco) is not { } hours || !schedule.TimeToLight(now, hours))
+            {
+                return;
+            }
+            Lit[schedule.Id] = schedule.NextStart;
+            if (RfuFire.Request(loco, RfuFire.Hot))
+            {
+                ModLocator.Loader.Log($"[Schedule] {Name(schedule)}: fire lit {When(now)} for the {schedule.TimeText} start ({hours * 60:0} min to raise steam)");
+            }
+        }
+
+        // Nothing left in the queue but a last waypoint that keeps the fire down until the next one comes.
+        private static bool OnlyHoldsFireDown(LocoWaypointState queue) =>
+            !queue.Paused && queue.Waypoints.Count == 1 && queue.Waypoints[0].FireDownUntilNext && queue.Waypoints[0].Errors.Count == 0;
 
         internal static void Tick()
         {
@@ -82,6 +127,10 @@ namespace RunningOrders.Services
                         Skip(schedule, why, now);
                         return false;
 
+                    case RouteSchedule.Timing.NotYet:
+                        LightFire(schedule, now);
+                        return false;
+
                     default:
                         return false;
                 }
@@ -113,7 +162,7 @@ namespace RunningOrders.Services
                 return "the route has no waypoints";
             }
             LocoWaypointState queue = ModStateManager.Shared.GetLocoWaypointState(loco.id);
-            if (queue.Waypoints.Count > 0)
+            if (queue.Waypoints.Count > 0 && !OnlyHoldsFireDown(queue))
             {
                 return queue.Paused ? "its queue is paused" : "its queue isn't finished";
             }
