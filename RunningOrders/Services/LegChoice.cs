@@ -8,20 +8,26 @@ namespace RunningOrders.Services
     internal static class LegChoice
     {
         // How much shorter another way has to be before the picked one is given up. Backing onto a leg the train didn't come
-        // in on costs more than this (it has to run past the switch first, its own length and back).
+        // in on usually costs more than this (it has to run past the switch first, its own length and back).
         internal const float KeepPickedMeters = 25f;
 
-        // The cheapest way: its route length plus carCost for each car in the way. One that takes the picked legs (the
+        // What each turn-back on the way counts for: a stop, a switch thrown and a start the other way. More than
+        // KeepPickedMeters: with the mark about a train's length past the switch, running past it and backing onto the
+        // picked leg is only a few meters longer than pulling straight in (user, 2026-12-31: a 30 m train, 187 m against
+        // 179 m), and the picked leg is only how the switch happened to be lined when the waypoint was placed.
+        internal const float TurnBackMeters = 50f;
+
+        // The cheapest way: its route length plus TurnBackMeters for each turn-back and carCost for each car in the way. One that takes the picked legs (the
         // cheapest of those) unless another is clearly cheaper. A null distance is a way with no route. -1 when there is
         // none at all.
-        internal static int Best(IReadOnlyList<float?> distances, IReadOnlyList<int> carsInTheWay, int carCost, IReadOnlyList<bool> picked)
+        internal static int Best(IReadOnlyList<float?> distances, IReadOnlyList<int> turnBacks, IReadOnlyList<int> carsInTheWay, int carCost, IReadOnlyList<bool> picked)
         {
-            int any = Cheapest(distances, carsInTheWay, carCost, null, out float anyCost);
-            int kept = Cheapest(distances, carsInTheWay, carCost, picked, out float keptCost);
+            int any = Cheapest(distances, turnBacks, carsInTheWay, carCost, null, out float anyCost);
+            int kept = Cheapest(distances, turnBacks, carsInTheWay, carCost, picked, out float keptCost);
             return kept >= 0 && keptCost <= anyCost + KeepPickedMeters ? kept : any;
         }
 
-        private static int Cheapest(IReadOnlyList<float?> distances, IReadOnlyList<int> carsInTheWay, int carCost, IReadOnlyList<bool> only, out float bestCost)
+        private static int Cheapest(IReadOnlyList<float?> distances, IReadOnlyList<int> turnBacks, IReadOnlyList<int> carsInTheWay, int carCost, IReadOnlyList<bool> only, out float bestCost)
         {
             int best = -1;
             bestCost = 0f;
@@ -31,7 +37,7 @@ namespace RunningOrders.Services
                 {
                     continue;
                 }
-                float cost = distance + (float)carCost * carsInTheWay[i];
+                float cost = distance + TurnBackMeters * turnBacks[i] + (float)carCost * carsInTheWay[i];
                 if (best < 0 || cost < bestCost)
                 {
                     best = i;

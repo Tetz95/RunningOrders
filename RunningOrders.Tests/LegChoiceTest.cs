@@ -9,7 +9,10 @@ namespace RunningOrders.Tests
         private const int CarCost = 5000;
 
         private static int Best(float?[] distances, int[] cars, params int[] picked) =>
-            LegChoice.Best(distances, cars, CarCost, [.. distances.Select((_, i) => picked.Contains(i))]);
+            BestTurning(distances, [.. distances.Select(_ => 0)], cars, picked);
+
+        private static int BestTurning(float?[] distances, int[] turnBacks, int[] cars, params int[] picked) =>
+            LegChoice.Best(distances, turnBacks, cars, CarCost, [.. distances.Select((_, i) => picked.Contains(i))]);
 
         [Fact]
         public void Shortest() => Assert.Equal(1, Best([300f, 200f], [0, 0]));
@@ -29,6 +32,19 @@ namespace RunningOrders.Tests
 
         [Fact]
         public void PickedKeptWhenAboutAsLong() => Assert.Equal(0, Best([220f, 200f], [0, 0], 0));
+
+        // A short train, the mark about its length past the switch: past the switch and back onto the picked leg is 8 m more.
+        [Fact]
+        public void PickedGivenUpWhenItTurnsBack() => Assert.Equal(1, BestTurning([187f, 179f], [1, 0], [0, 0], 0));
+
+        [Fact]
+        public void PickedKeptWhenBothTurnBack() => Assert.Equal(0, BestTurning([187f, 179f], [1, 1], [0, 0], 0));
+
+        [Fact]
+        public void StraightInRatherThanALittleShorter() => Assert.Equal(1, BestTurning([170f, 200f], [1, 0], [0, 0]));
+
+        [Fact]
+        public void TurnsBackRatherThanThroughAParkedCar() => Assert.Equal(0, BestTurning([300f, 200f], [2, 0], [0, 1]));
 
         [Fact]
         public void PickedGivenUpWhenACarStandsOnIt() => Assert.Equal(1, Best([200f, 300f], [1, 0], 0));

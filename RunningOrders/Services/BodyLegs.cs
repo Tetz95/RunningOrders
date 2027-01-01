@@ -13,7 +13,7 @@ namespace RunningOrders.Services
     // and the one the auto engineer gets to over the shortest route from where the train stands. A standing car on the
     // route, or where the train would lie, adds the price the game's own search puts on it (LegChoice): the route length
     // the game gives is that of its search without cars, so a leg with a car parked on it won when it was the shorter
-    // (jackie, 2026-12-20: a coach on Whittier's caboose track).
+    // (jackie, 2026-12-20: a coach on Whittier's caboose track). So does each turn-back.
     internal static class BodyLegs
     {
         // Ways to lie, at most (a ladder of switches under a long train); past that the game chooses.
@@ -39,6 +39,7 @@ namespace RunningOrders.Services
             bool forward = new AutoEngineerPersistence(locomotive.KeyValueObject).Orders.Forward;
             var own = new HashSet<Car>(cars);
             var distances = new float?[ways.Count];
+            var turnBacks = new int[ways.Count];
             var inTheWay = new int[ways.Count];
             var picked = new bool[ways.Count];
             for (int i = 0; i < ways.Count; i++)
@@ -60,16 +61,23 @@ namespace RunningOrders.Services
                     distance = route.Sum(step => step.Distance);
                 }
                 distances[i] = distance;
+                for (int s = 1; route != null && s < route.Count; s++)
+                {
+                    if (route[s].Direction != route[s - 1].Direction)
+                    {
+                        turnBacks[i]++;
+                    }
+                }
                 inTheWay[i] = CarsInTheWay.Count(graph, route, ways[i].turns, WaypointPose.IntoBody(mark, side), length, own, coupleToCarId);
             }
-            int best = LegChoice.Best(distances, inTheWay, HeuristicCosts.AutoEngineer.CarBlockingRoute, picked);
+            int best = LegChoice.Best(distances, turnBacks, inTheWay, HeuristicCosts.AutoEngineer.CarBlockingRoute, picked);
             if (best < 0)
             {
                 return false;
             }
             order = OrderFor(ways[best]);
             string instead = picked.Contains(true) && !picked[best] ? $" instead of the picked [{string.Join(", ", recorded)}]" : "";
-            string each = string.Join(", ", ways.Select((way, i) => distances[i] == null ? "no route" : $"{distances[i]:0} m{(inTheWay[i] > 0 ? $" with {inTheWay[i]} car(s) in the way" : "")}"));
+            string each = string.Join(", ", ways.Select((way, i) => distances[i] == null ? "no route" : $"{distances[i]:0} m{(turnBacks[i] > 0 ? $" turning back {turnBacks[i]}x" : "")}{(inTheWay[i] > 0 ? $" with {inTheWay[i]} car(s) in the way" : "")}"));
             ModLocator.Loader.Log($"{locomotive.Ident}: lies over [{string.Join(", ", ways[best].turns)}]{instead}, {distances[best]:0} m away{(inTheWay[best] > 0 ? $", {inTheWay[best]} car(s) in the way" : "")}; {ways.Count} ways ({each}), {watch.Elapsed.TotalMilliseconds:0.0} ms");
             return true;
 
