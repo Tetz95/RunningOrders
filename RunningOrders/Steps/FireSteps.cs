@@ -122,9 +122,13 @@ namespace RunningOrders.Steps
                 return false;
             }
             wp.Progress.HoldingForNext = false;
-            // Not waiting for steam here (not hot again, Leave now, or RFU gone): the next order goes out with a speed,
-            // and RFU lights the fire for it and holds the engineer until the engine can move.
-            if (!wp.FireHotBeforeLeaving || wp.SteamWaitSkipped || wp.Locomotive is not SteamLocomotive || !RfuFire.Available)
+            // Not waiting for steam here (Leave now, RFU gone, or not hot again with a fire that is still in): the next order
+            // goes out with a speed, and RFU holds the engineer until the engine can move. A fire that is out is lit even so:
+            // RFU never lights one for an order, and it ties a train down with hand brakes once it has stood a minute with
+            // nothing to make air, until an engine has a fire again. The engineer won't move with one set, so the train stood
+            // there for good (up to 3.5.2, also at a start time).
+            if (wp.SteamWaitSkipped || wp.Locomotive is not SteamLocomotive || !RfuFire.Available
+                || (!wp.FireHotBeforeLeaving && !wp.Progress.FireUpSent && RfuFire.FireOf(wp.Locomotive) != "out"))
             {
                 FireSteps.RestoreSpeed(wp, ordersHelper);
                 return true;

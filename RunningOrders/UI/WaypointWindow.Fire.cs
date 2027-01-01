@@ -31,7 +31,7 @@ namespace RunningOrders.UI
                     field.Spacer(8f);
                 }));
                 AddLabelOnlyTooltip(holdField, "Fire", "This is the last waypoint, so the fire stays down. Add the next waypoint and the fire is " +
-                    "lit again (if Hot again before leaving is on) before the train goes on.\n\nA start time for this locomotive also lights the fire, early enough to have steam at the start.\n\nFinish now ends this waypoint with the fire as it is.");
+                    "lit again before the train goes on (a banked fire only if Hot again before leaving is on).\n\nA start time for this locomotive also lights the fire, early enough to have steam at the start.\n\nFinish now ends this waypoint with the fire as it is.");
                 return;
             }
             if (waypoint.RaisingSteam)
@@ -68,7 +68,8 @@ namespace RunningOrders.UI
             }));
             AddLabelOnlyTooltip(hotField, "Hot again before leaving", "Relight the fire before the train goes on, and hold it here until there is steam to start it." +
                 "\n\nWith a wait for a time or a number of minutes, the relight starts early enough to be at pressure when the wait ends. " +
-                "Otherwise it starts once the wait is over, and the train waits for steam.");
+                "Otherwise it starts once the wait is over, and the train waits for steam." +
+                "\n\nWith this off, a banked fire stays banked. A fire that has gone out is still lit when the train goes on, because it can't release its brakes without one.");
         }
     }
 }
