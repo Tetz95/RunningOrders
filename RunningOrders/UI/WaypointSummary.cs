@@ -41,7 +41,7 @@ namespace RunningOrders.UI
             {
                 parts.Add("MoW cars " + Services.WorkCars.Describe(wp.MowCarSwitch, false));
             }
-            if (wp.WillChangeMaxSpeed)
+            if (wp.WillChangeMaxSpeed && wp.MaxSpeedForChange > 0)
             {
                 parts.Add($"then max {wp.MaxSpeedForChange} mph");
             }

@@ -103,39 +103,41 @@ namespace RunningOrders.UI
             builder.AddField("Then change speed", builder.AddToggle(() => waypoint.WillChangeMaxSpeed, value =>
             {
                 waypoint.WillChangeMaxSpeed = value;
-                if (value && !isRouteWindow)
+                if (value)
                 {
-                    int maxSpeed = 35;
-                    if (Multiplayer.IsHost)
+                    int ordersMph = 0;
+                    if (!isRouteWindow && Multiplayer.IsHost)
                     {
                         AutoEngineerService autoEngineerService = ModLocator.ServiceProvider.GetService<AutoEngineerService>();
-                        maxSpeed = autoEngineerService.GetOrdersMaxSpeed(waypoint.Locomotive);
+                        ordersMph = autoEngineerService.GetOrdersMaxSpeed(waypoint.Locomotive);
                     }
-                    waypoint.WaypointTargetSpeed = maxSpeed;
+                    waypoint.MaxSpeedForChange = SpeedChange.StartingSpeed(waypoint.MaxSpeedForChange, ordersMph, WaypointSpeedLimit);
                 }
                 onWaypointChange(waypoint);
             }));
             return builder;
         }
 
+        private static int WaypointSpeedLimit => global::Model.AI.AutoEngineerOrdersExtensions.MaxSpeedMph(Game.Messages.AutoEngineerMode.Waypoint);
+
         private UIPanelBuilder BuildChangeMaxSpeedField(ManagedWaypoint waypoint, UIPanelBuilder builder, Action<ManagedWaypoint> onWaypointChange)
         {
             var changeMaxSpeedField = builder.AddField($"Max speed", builder.HStack((UIPanelBuilder field) =>
             {
-                field.AddLabel($"{waypoint.MaxSpeedForChange} mph")
+                field.AddLabel(waypoint.MaxSpeedForChange > 0 ? $"{waypoint.MaxSpeedForChange} mph" : "No change")
                         .TextWrap(TextOverflowModes.Overflow, TextWrappingModes.NoWrap)
                         .Width(100f);
                 field.AddButtonCompact("-", delegate
                 {
-                    int result = Mathf.Max(waypoint.MaxSpeedForChange - GetOffsetAmount(), 0);
+                    int result = Mathf.Max(waypoint.MaxSpeedForChange - GetOffsetAmount(), SpeedChange.LowestMph);
                     waypoint.MaxSpeedForChange = result;
                     onWaypointChange(waypoint);
-                }).Disable(waypoint.MaxSpeedForChange <= 0).Width(24f);
+                }).Disable(waypoint.MaxSpeedForChange <= SpeedChange.LowestMph).Width(24f);
                 field.AddButtonCompact("+", delegate
                 {
-                    waypoint.MaxSpeedForChange += GetOffsetAmount();
+                    waypoint.MaxSpeedForChange = Mathf.Min(waypoint.MaxSpeedForChange + GetOffsetAmount(), WaypointSpeedLimit);
                     onWaypointChange(waypoint);
-                }).Width(24f);
+                }).Disable(waypoint.MaxSpeedForChange >= WaypointSpeedLimit).Width(24f);
             }));
 
             AddLabelOnlyTooltip(changeMaxSpeedField, "Change max speed", "Assigns a new max speed for the locomotive after reaching this waypoint.");

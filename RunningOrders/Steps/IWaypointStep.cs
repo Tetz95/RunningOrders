@@ -89,14 +89,22 @@ namespace RunningOrders.Steps
     }
 
     // "Then change speed": the new maximum speed, within the railroad's speed limit (the player sets it, 5-100 mph).
+    // A 0 left by an older version changes nothing (SpeedChange).
     internal class SpeedStep : IWaypointStep
     {
         public bool Run(ManagedWaypoint wp, AutoEngineerOrdersHelper ordersHelper, float tickSeconds)
         {
             if (wp.WillChangeMaxSpeed)
             {
-                int maxSpeed = Mathf.Clamp(wp.MaxSpeedForChange, 0, AutoEngineerOrdersExtensions.MaxSpeedMph(AutoEngineerMode.Waypoint));
-                ordersHelper.SetOrdersValue(null, null, maxSpeedMph: maxSpeed, null, null);
+                int? maxSpeed = Services.SpeedChange.SpeedToOrder(wp.MaxSpeedForChange, AutoEngineerOrdersExtensions.MaxSpeedMph(AutoEngineerMode.Waypoint));
+                if (maxSpeed.HasValue)
+                {
+                    ordersHelper.SetOrdersValue(null, null, maxSpeedMph: maxSpeed, null, null);
+                }
+                else
+                {
+                    ModLocator.Loader.Log($"{wp.Locomotive.Ident}: Then change speed has no speed set, so the maximum speed stays as it is");
+                }
             }
             return true;
         }
